@@ -87,6 +87,9 @@ const store = {
   set(k,v){ try { localStorage.setItem(k,v) } catch {} }
 };
 
+// пинг: сколько идёт сигнал до сервера и обратно
+let ping = 0;
+setInterval(() => { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'ping', at: performance.now() })); }, 2000);
 function connect(first) {
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
   ws.onopen = () => { ws.send(JSON.stringify(first)); sent = ''; if (document.hidden) away(true); };
@@ -101,7 +104,9 @@ function connect(first) {
       history.replaceState(null, '', location.pathname + '#room=' + code);
       $('menu').style.display = 'none'; $('game').style.display = 'grid';
     } else if (m.t === 'key') { key = m.key; invite(); }
+    else if (m.t === 'pong') ping = Math.round(performance.now() - m.at);
     else if (m.t === 's') {
+      if (m.n % 3 === 0) ws.send(JSON.stringify({ t: 'ack', n: m.n }));
       S = m;
       if (flipped()) flip(m);
       if (m.map) map = m.map;
@@ -188,7 +193,7 @@ function hud() {
     el.style.color = COLORS[i];
     el.textContent = !p ? (S.mode === 'solo' ? '' : '—') : (i === you ? 'Ви ' : 'Друг ') + '♥' + Math.max(0, p[0]) + (duel ? '' : ' ' + p[1]);
   });
-  $('mid').textContent = (duel ? 'дуель' : 'рів.' + S.lv + ' вороги ' + S.left) + (S.hard ? ' · складно' : '');
+  $('mid').textContent = (duel ? 'дуель' : 'рів.' + S.lv + ' вороги ' + S.left) + (S.hard ? ' · складно' : '') + (ping ? ' · ' + ping + 'мс' : '');
 
   if (S.st === 'wait') overlay('Кімната ' + code, you === 0 ? 'Надішліть другу посилання' : 'Чекаємо господаря кімнати', you === 0 ? 'Покликати друга' : '', invite);
   else if (S.st === 'play' && S.mode !== 'solo' && !S.on.every(Boolean)) overlay('Пауза', 'Чекаємо, коли друг повернеться', you === 0 ? 'Нове запрошення' : '', () => ws.send(JSON.stringify({ t: 'reinvite' })));

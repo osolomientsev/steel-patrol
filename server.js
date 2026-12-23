@@ -369,10 +369,19 @@ class Room {
     return s;
   }
 
+  // Телефон подтверждает полученные кадры. Если он отстал, новые не шлём:
+  // иначе они копятся в очереди по дороге и игра всё позже отвечает на кнопки.
   broadcast() {
-    const msg = JSON.stringify(this.snapshot(false));
-    for (const p of this.players) if (p?.ws?.readyState === 1 && p.ws.bufferedAmount < 64 * 1024) p.ws.send(msg);
-    // если кто-то пропустил кадр из-за медленной сети, карту он получит со следующим изменением или раз в секунду
+    const n = this.seq = (this.seq || 0) + 1;
+    let msg, full;
+    for (const p of this.players) {
+      if (p?.ws?.readyState !== 1) continue;
+      const behind = n - p.ack > 20 || p.ws.bufferedAmount > 4096;
+      if (behind && n - p.last < 30) { p.lag = true; continue; }   // отставшему хватит кадра в секунду
+      const data = p.lag ? (full ||= JSON.stringify({ ...this.snapshot(true), n })) : (msg ||= JSON.stringify({ ...this.snapshot(false), n }));
+      p.ws.send(data);
+      p.lag = false; p.last = n;
+    }
     this.mapDirty = false;
     this.fx = [];
   }
@@ -411,7 +420,7 @@ wss.on('connection', ws => {
     const p = old || { token: null, lives: 3, score: 0, respawn: 0 };
     if (!p.token || p.token !== token) p.token = crypto.randomUUID(); // новое место или освобождённое
     if (old?.ws && old.ws !== ws) old.ws.close();
-    Object.assign(p, { ws, away: false, dir: -1, fire: false, tap: false });
+    Object.assign(p, { ws, ack: r.seq || 0, last: r.seq || 0, lag: false, away: false, dir: -1, fire: false, tap: false });
     r.players[i] = p;
     send({ t: 'joined', code: r.code, you: i, token: p.token, key: i === 0 ? r.key : null });
     if (r.state === 'wait' && r.ready()) r.start(0);
@@ -439,10 +448,14 @@ wss.on('connection', ws => {
         if (i < 0) return send({ t: 'error', msg: 'У кімнаті вже двоє' });
       }
       sit(r, i, m.token);
+    } else if (m.t === 'ping') {
+      send({ t: 'pong', at: m.at });
     } else if (room) {
       const p = room.players[slot];
       if (!p || p.ws !== ws) return;
-      if (m.t === 'reinvite') {       // хозяин отзывает старое приглашение, если друг отвалился
+      if (m.t === 'ack') {
+        if (Number.isInteger(m.n)) p.ack = m.n;
+      } else if (m.t === 'reinvite') {       // хозяин отзывает старое приглашение, если друг отвалился
         const friend = room.players[1];
         if (slot !== 0 || friend?.ws) return;
         room.key = crypto.randomBytes(16).toString('hex');
