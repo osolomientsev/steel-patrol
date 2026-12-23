@@ -525,6 +525,16 @@ function findMe(tk, now) {
   ctx.beginPath(); ctx.arc(x, y, 62 - (age % 600) / 600 * 40, 0, Math.PI * 2); ctx.stroke();
 }
 
+// Камера догоняет танк мягко, а не повторяет каждый его рывок. На дальний прыжок
+// (возрождение, другой танк) переносится сразу. Координаты целые, иначе пиксели рябят.
+let cam = null;
+function follow(aim, dt) {
+  if (!cam || Math.abs(aim[0] - cam[0]) > 120 || Math.abs(aim[1] - cam[1]) > 120) cam = aim.slice();
+  const k = 1 - Math.exp(-dt * 12);
+  cam = cam.map((v, i) => v + (aim[i] - v) * k);
+  return cam.map(Math.round);
+}
+
 let last = 0;
 function draw(now) {
   requestAnimationFrame(draw);
@@ -536,7 +546,8 @@ function draw(now) {
   const arena = S.mode === 'arena', n = Math.sqrt(map.length);
   // камера идёт за своим танком так же плавно; после гибели стоит там, где сказал сервер
   const own = arena && tk.find(t => t[3] === (watching ? S.watch : you)), max = n * T - 416;
-  const [cx, cy] = own ? [own[0], own[1]].map(v => Math.max(0, Math.min(max, v + 14 - 208))) : arena ? S.cam : [0, 0];
+  const aim = own ? [own[0], own[1]].map(v => Math.max(0, Math.min(max, v + 14 - 208))) : arena ? S.cam : [0, 0];
+  const [cx, cy] = arena ? follow(aim, dt) : aim;
   const seen = (x, y) => !arena || (x > cx - T && x < cx + 416 && y > cy - T && y < cy + 416);
   const tiles = bush => { for (let i = 0; i < map.length; i++) { const x = (i % n) * T, y = Math.floor(i / n) * T; if (map[i] !== '0' && (map[i] === '4') === bush && seen(x, y)) tile(map[i], x, y, now); } };
   ctx.save(); ctx.translate(-cx, -cy);
@@ -546,7 +557,7 @@ function draw(now) {
     heart(bx, by, S.base, now);
     if (S.fort > 0 && (S.fort > 5 || Math.floor(now / 200) % 2)) { ctx.strokeStyle = '#7de2ff'; ctx.lineWidth = 2; ctx.strokeRect(bx - 17, by - 17, 66, 49); }
   }
-  tk.forEach(t => tank(t, now));
+  tk.forEach(t => tank([Math.round(t[0]), Math.round(t[1]), ...t.slice(2)], now));
   bl.forEach(([x, y, s]) => rect(s > 6 ? '#ff6b5b' : '#fff6c2', x, y, s, s));
   tiles(true);
   for (const [x, y, type] of S.bn) {

@@ -716,10 +716,13 @@ class Arena extends Room {
       const cell = o => [o.x, o.y].map(v => Math.max(0, Math.min(this.n - 2, Math.round((v - 2) / T))));
       a.path = goal ? findPath(this.map, this.n, cell(t), cell({ x: goal.x + 2, y: goal.y + 2 })) : [];
     }
-    while (a.path.length && Math.abs(a.path[0][0] * T + 2 - t.x) <= 2 && Math.abs(a.path[0][1] * T + 2 - t.y) <= 2) a.path.shift();
+    while (a.path.length && Math.abs(a.path[0][0] * T + 2 - t.x) <= 3 && Math.abs(a.path[0][1] * T + 2 - t.y) <= 3) a.path.shift();
     if (!a.path.length) return;
     const dx = a.path[0][0] * T + 2 - t.x, dy = a.path[0][1] * T + 2 - t.y;
-    p.dir = Math.abs(dx) > 2 && (Math.abs(dx) >= Math.abs(dy) || Math.abs(dy) <= 2) ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0);
+    // начатую сторону доезжаем до конца, а не меняем её на каждом кадре: иначе танк дрожит
+    const keep = a.go === 1 ? dx > 3 : a.go === 3 ? dx < -3 : a.go === 2 ? dy > 3 : a.go === 0 ? dy < -3 : false;
+    a.go = keep ? a.go : Math.abs(dx) > 3 && (Math.abs(dx) >= Math.abs(dy) || Math.abs(dy) <= 3) ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0);
+    p.dir = a.go;
     // кирпич на пути простреливаем
     const ahead = [t.x + 14 + DIRS[p.dir][0] * 22, t.y + 14 + DIRS[p.dir][1] * 22];
     if ([-10, 10].some(o => this.map[Math.floor((ahead[1] + (p.dir & 1 ? o : 0)) / T) * this.n + Math.floor((ahead[0] + (p.dir & 1 ? 0 : o)) / T)] === BRICK)) p.fire = true;
