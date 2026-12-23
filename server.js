@@ -86,6 +86,8 @@ function buildMap(level, duel) {
 
 const overlap = (ax, ay, aw, ah, bx, by, bw, bh) => ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
 
+const COLOR_COUNT = 12;   // столько же цветов в палитре у клиента
+
 class Room {
   constructor(code, mode, hard) {
     this.hard = hard === true;   // складний: буст не чинить танк, бусти рідші, вороги сильніші
@@ -102,7 +104,26 @@ class Room {
     this.tanks = []; this.bullets = []; this.fx = [];
     this.bonuses = [];
     this.emptySince = Date.now();
+    this.watchers = new Set();   // глядачі: не займають місць у грі
   }
+
+  // цвет танка: выбранный человеком, а если им уже играет другой человек, то ближайший свободный
+  setColor(i, c) {
+    const others = this.players.filter((p, j) => p && j !== i);
+    const taken = v => others.some(p => !p.bot && p.color === v);
+    let color = Number.isInteger(c) && c >= 0 && c < COLOR_COUNT ? c : this.players[i].color ?? i;
+    for (let k = 0; k < COLOR_COUNT && taken(color); k++) color = (color + 1) % COLOR_COUNT;
+    this.players[i].color = color;
+    for (const p of others) if (p.bot && p.color === color) p.color = this.freeColor();
+  }
+
+  freeColor() {
+    const used = new Set(this.players.map(p => p?.color));
+    const free = Array.from({ length: COLOR_COUNT }, (_, i) => i).filter(c => !used.has(c));
+    return free.length ? free[Math.floor(Math.random() * free.length)] : Math.floor(Math.random() * COLOR_COUNT);
+  }
+
+  colors() { return this.players.map((p, i) => p?.color ?? i); }
 
   start(level = 0) {
     const duel = this.mode === 'duel';
@@ -390,6 +411,7 @@ class Room {
       t: 's', st: this.state, mode: this.mode, hard: this.hard, lv: this.level + 1, win: this.winner,
       on: this.players.map(p => !!(p && p.ws)),
       aw: this.players.map(p => !!p?.away),
+      cl: this.colors(),
       pl: this.players.map(p => p ? [p.lives ?? 3, p.score ?? 0] : null),
       left: this.enemiesLeft || 0, base: !!this.baseAlive,
       tk: this.tanks.map(t => [Math.round(t.x), Math.round(t.y), t.d, t.p, t.kind || 0, t.shield > 0 ? 1 : 0, t.carrier ? 1 : 0, t.hp, t.boost || 0, Math.ceil(t.boostT || 0), 0, this.id(t)]),
@@ -407,12 +429,14 @@ class Room {
     const n = this.seq = (this.seq || 0) + 1;
     this.diffMap();
     const cache = new Map();
-    for (const [i, p] of this.players.entries()) {
+    const views = [...this.players.map((p, i) => [p, i]), ...[...this.watchers].map(w => [w, -1])];
+    let v = 0;
+    for (const [p, i] of views) {
       if (p?.ws?.readyState !== 1) continue;
       const behind = n - p.ack > 20 || p.ws.bufferedAmount > 4096;
       if (behind && n - p.last < 30) { p.lag = true; continue; }   // отставшему хватит кадра в секунду
-      const full = !!p.lag, id = (this.perPlayer ? i : '') + ':' + full;
-      if (!cache.has(id)) cache.set(id, JSON.stringify({ ...this.snapshot(full, i), n }));
+      const full = !!p.lag, id = (this.perPlayer ? (i < 0 ? 'w' + v++ : i) : '') + ':' + full;
+      if (!cache.has(id)) cache.set(id, JSON.stringify({ ...this.snapshot(full, i, i < 0 ? p : null), n }));
       p.ws.send(cache.get(id));
       p.lag = false; p.last = n;
     }
@@ -436,6 +460,11 @@ function buildArena() {
 // ---- боты арены ----
 const BOT_TOTAL = 6;          // боты добирают арену до шести танков, людям уступают места
 const BOT_NAMES = ['Вовк', 'Рись', 'Лис', 'Крук', 'Їжак', 'Барс'];
+// общая арена, которая идёт всегда: здесь боты носят обычные ники и время от времени меняются
+const LOBBY = 'MAIN';
+const LOBBY_NAMES = ['Taras', 'Оля', 'maks_k', 'Shadow', 'Борщ', 'Kotyk', 'Vlad', 'Саня', 'Den4ik', 'Ірка', 'Grom', 'Пельмень', 'Artem', 'Соня',
+  'n1kita', 'Бодя', 'Lis', 'Козак', 'Misha', 'Zhenya', 'Чіпс', 'Rooster', 'Юрко', 'deadeye', 'Мурчик', 'Pasha', 'Nazar', 'Вжух', 'Kira', 'Yarik'];
+const rand = (a, b) => a + Math.random() * (b - a);
 
 // кратчайший путь по клеткам: танк занимает 2x2, кирпич можно прострелить (дороже), сталь и вода — стены
 function findPath(map, n, from, to) {
@@ -476,6 +505,8 @@ class Arena extends Room {
     this.maxBonus = 10;
     this.perPlayer = true;
     this.botsOn = true;
+    this.open = code === LOBBY;      // вход без приглашения, комната не удаляется
+    this.botTarget = 7; this.targetT = 60; this.joinT = 0;
   }
 
   start() {
@@ -487,9 +518,10 @@ class Arena extends Room {
     this.mark = -1; this.boss = -1; this.bossT = 0;    // цель охоты и босс (номера игроков)
     this.state = 'play';
     for (let i = 0; i < 8; i++) this.dropBonus();
+    if (this.open) while (this.players.filter(p => p?.bot).length < this.botTarget && this.addBot()) {}
   }
 
-  ready() { return this.players.some(p => p?.ws && !p.away); }
+  ready() { return this.open || this.players.some(p => p?.ws && !p.away); }
 
   // случайное свободное место, по возможности не под носом у чужого танка
   spawnPlayer(i) {
@@ -577,22 +609,42 @@ class Arena extends Room {
     this.mapDirty = true;
   }
 
-  // люди занимают места ботов: всего танков держим BOT_TOTAL
+  addBot() {
+    const i = this.players.findIndex((p, j) => !p && (this.open || j > 0));
+    if (i < 0) return false;
+    const used = this.players.map(p => p?.name);
+    const pool = (this.open ? LOBBY_NAMES : BOT_NAMES.map(n => 'Бот ' + n)).filter(n => !used.includes(n));
+    const name = pool[this.open ? Math.floor(Math.random() * pool.length) : 0] || 'Бот ' + i;
+    const ai = { plan: 0, path: [], stuck: 0, wander: 0, react: 0, x: 0, y: 0, idle: 0 };
+    // у каждого свой характер: кто-то метче и быстрее, кто-то чаще зевает
+    if (this.open) { ai.skill = rand(0.45, 1); ai.delay = rand(0.15, 0.55); }
+    this.players[i] = { bot: true, name, color: this.freeColor(), lives: 3, score: 0, respawn: 0, dir: -1, ai, quit: rand(40, 240) };
+    return true;
+  }
+
+  // люди занимают места ботов
   balanceBots() {
-    const humans = this.players.filter(p => p && !p.bot).length;
-    const want = this.botsOn ? Math.max(0, BOT_TOTAL - humans) : 0;
-    let have = this.players.filter(p => p?.bot).length;
-    for (let i = this.players.length - 1; i > 0 && have > want; i--) if (this.players[i]?.bot) { this.removePlayer(i); have--; }
-    for (let i = 1; i < this.players.length && have < want; i++) if (!this.players[i]) {
-      const used = this.players.map(p => p?.name);
-      const name = BOT_NAMES.map(n => 'Бот ' + n).find(n => !used.includes(n)) || 'Бот ' + i;
-      this.players[i] = { bot: true, name, lives: 3, score: 0, respawn: 0, dir: -1, ai: { plan: 0, path: [], stuck: 0, wander: 0, react: 0, x: 0, y: 0 } };
-      have++;
+    const humans = this.players.filter(p => p && !p.bot && (p.ws || !this.open)).length;
+    const total = this.open ? this.botTarget : BOT_TOTAL;
+    const want = this.botsOn ? Math.max(0, total - humans) : 0;
+    const bots = () => this.players.map((p, i) => p?.bot ? i : -1).filter(i => i >= 0);
+    // лишним уходит тот, кто сейчас подбит: так это незаметно
+    const spare = list => list.find(i => this.players[i].respawn > 0) ?? list[list.length - 1];
+    while (bots().length > want) this.removePlayer(spare(bots()));
+    if (!this.open) { while (bots().length < want && this.addBot()) {} return; }
+
+    if ((this.targetT -= DT) <= 0) { this.targetT = rand(60, 180); this.botTarget = Math.floor(rand(5, 9)); }
+    for (const i of bots()) {
+      const p = this.players[i];
+      // «доиграл» и выходит, обычно сразу после гибели
+      if ((p.quit -= DT) <= 0 && (p.respawn > 0 || p.quit < -20)) { this.removePlayer(i); this.joinT = Math.max(this.joinT, rand(2, 12)); }
     }
+    if ((this.joinT -= DT) <= 0 && bots().length < want) { this.addBot(); this.joinT = rand(2, 12); }
   }
 
   removePlayer(i) {
     this.tanks = this.tanks.filter(t => t.p !== i);
+    this.bullets = this.bullets.filter(b => b.p !== i);
     if (this.boss === i) { this.boss = -1; this.bossT = 0; }
     if (this.mark === i) this.mark = -1;
     this.players[i] = null;
@@ -616,7 +668,7 @@ class Arena extends Room {
     const p = this.players[i], a = p.ai, t = this.tanks.find(t => t.p === i);
     p.fire = false; p.dir = -1;
     if (!t) return;
-    const smart = this.hard ? 1 : 0.6;      // на лёгком боты медлительнее и чаще зевают
+    const smart = a.skill ?? (this.hard ? 1 : 0.6);      // на лёгком боты медлительнее и чаще зевают
     const moved = Math.abs(t.x - a.x) + Math.abs(t.y - a.y) > 0.5;
     a.stuck = moved ? 0 : a.stuck + DT; a.x = t.x; a.y = t.y;
 
@@ -643,13 +695,17 @@ class Arena extends Room {
 
     const aim = target ? this.lane(t, target) : -1;
     a.react = aim >= 0 ? a.react + DT : 0;
-    if (aim >= 0 && a.react > (this.hard ? 0.15 : 0.45) && a.wander <= 0) {
+    if (aim >= 0 && a.react > (a.delay ?? (this.hard ? 0.15 : 0.45)) && a.wander <= 0) {
       if (t.d !== aim || dist(target) > 90) p.dir = aim;
       p.fire = true;
       return;
     }
     if (a.stuck > 1) { a.stuck = 0; a.wander = 0.5; a.way = Math.floor(Math.random() * 4); a.plan = 0; p.fire = true; }
     if (a.wander > 0) { a.wander -= DT; p.dir = a.way; return; }
+
+    // люди иногда замирают на месте, боты общей арены тоже
+    if (this.open && a.idle <= 0 && Math.random() < DT / 12) a.idle = rand(0.2, 0.9);
+    if (a.idle > 0) { a.idle -= DT; a.stuck = 0; return; }
 
     // куда ехать: ближний буст, иначе к цели
     if ((a.plan -= DT) <= 0) {
@@ -678,7 +734,7 @@ class Arena extends Room {
         this.tanks = this.tanks.filter(t => t.p !== i);
         p.respawn = 0;
         if (this.boss === i) { this.boss = -1; this.bossT = 0; }
-        if (i > 0 && !p.ws && Date.now() - p.left > 60000) this.players[i] = null;
+        if ((i > 0 || this.open) && !p.ws && Date.now() - p.left > 60000) this.players[i] = null;
       } else if (!(p.respawn > 0) && !this.tanks.some(t => t.p === i)) this.spawnPlayer(i);
     });
     if (this.boss >= 0 && (this.bossT -= DT) <= 0) this.dethrone();
@@ -688,11 +744,18 @@ class Arena extends Room {
     super.step();
   }
 
-  snapshot(full, i) {
-    const me = this.players[i], own = this.tanks.find(t => t.p === i);
+  // за кем смотрит глядач: выбранный танк, а если тот ушёл, лидер
+  watched(w) {
+    if (!this.players[w.follow]) w.follow = this.tanks.slice().sort((a, b) => this.players[b.p].score - this.players[a.p].score)[0]?.p ?? -1;
+    return w.follow;
+  }
+
+  snapshot(full, i, watcher) {
+    if (watcher) i = this.watched(watcher);
+    const me = watcher || this.players[i], own = this.tanks.find(t => t.p === i);
     if (own) me.cam = [Math.round(own.x), Math.round(own.y)];
     const max = ARENA_N * T - VIEW;
-    const cam = (me?.cam || [0, 0]).map(v => Math.max(0, Math.min(max, v + SIZE / 2 - VIEW / 2)));
+    const cam = (me?.cam || [800, 800]).map(v => Math.max(0, Math.min(max, v + SIZE / 2 - VIEW / 2)));
     // шлём только то, что рядом с экраном игрока
     const near = (x, y) => x > cam[0] - 64 && x < cam[0] + VIEW + 64 && y > cam[1] - 64 && y < cam[1] + VIEW + 64;
     const flag = t => t.p === this.boss ? 2 : t.p === this.mark ? 1 : 0;
@@ -705,14 +768,18 @@ class Arena extends Room {
       mm: this.tanks.map(t => [Math.round(t.x), Math.round(t.y), t.p, flag(t)]),
       top: this.players.map((p, i) => p?.ws || p?.bot ? [i, p.score || 0] : null).filter(Boolean).sort((a, b) => b[1] - a[1]),
       nm: this.players.map(p => p?.name || ''),
-      bots: this.botsOn, mark: this.mark, boss: this.boss, bossT: Math.ceil(this.bossT), fort: 0,
-      dead: !own,
+      cl: this.colors(), watch: watcher ? i : undefined, watchers: this.watchers.size, mark: this.mark,
+      bots: this.open ? undefined : this.botsOn, boss: this.boss, bossT: Math.ceil(this.bossT), fort: 0,
+      dead: !watcher && !own,
     };
     return this.addMap(s, full);
   }
 }
 
 const rooms = new Map();
+const lobby = new Arena(LOBBY, 'arena', false);
+lobby.start();
+rooms.set(LOBBY, lobby);
 const newCode = () => {
   const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   let c;
@@ -738,11 +805,13 @@ wss.on('connection', ws => {
   ws.alive = true;
   ws.on('pong', () => (ws.alive = true));
   const send = o => ws.readyState === 1 && ws.send(JSON.stringify(o));
+  let watcher = null;
   const leave = () => {
+    if (watcher) { room?.watchers.delete(watcher); watcher = null; }
     const p = room?.players[slot];
     if (p && p.ws === ws) { p.ws = null; p.dir = -1; p.fire = false; p.left = Date.now(); }
   };
-  const sit = (r, i, token, name) => {
+  const sit = (r, i, token, name, color) => {
     leave();
     room = r; slot = i;
     if (r.players[i]?.bot) r.removePlayer(i);       // человек занимает место бота
@@ -753,7 +822,8 @@ wss.on('connection', ws => {
     Object.assign(p, { ws, ack: r.seq || 0, last: r.seq || 0, lag: false, away: false, dir: -1, fire: false, tap: false });
     r.players[i] = p;
     if (r.setName && (name || !p.name)) r.setName(i, name);
-    send({ t: 'joined', code: r.code, you: i, token: p.token, key: i === 0 ? r.key : null });
+    r.setColor(i, color);
+    send({ t: 'joined', code: r.code, you: i, token: p.token, key: i === 0 && !r.open ? r.key : null });
     if (r.state === 'wait' && r.ready()) r.start(0);
     send(r.snapshot(true, i));
   };
@@ -768,31 +838,46 @@ wss.on('connection', ws => {
       if (rooms.size >= 500) return send({ t: 'error', msg: 'Сервер зайнятий, спробуйте пізніше' });
       const r = m.mode === 'arena' ? new Arena(newCode(), m.mode, m.hard) : new Room(newCode(), m.mode, m.hard);
       rooms.set(r.code, r);
-      sit(r, 0, null, m.name);
+      sit(r, 0, null, m.name, m.color);
     } else if (m.t === 'join') {
       const r = rooms.get(String(m.code || '').toUpperCase());
       if (!r) return send({ t: 'error', msg: 'Кімнату не знайдено' });
       // вернуться можно по своему токену, новому игроку нужен секрет из приглашения
       let i = r.players.findIndex(p => p?.token && p.token === m.token);
       if (i < 0) {
-        if (m.key !== r.key) return send({ t: 'error', msg: 'Запрошення недійсне' });
+        if (!r.open && m.key !== r.key) return send({ t: 'error', msg: 'Запрошення недійсне' });
         if (r.mode === 'solo') return send({ t: 'error', msg: 'Це гра для одного' });
-        i = r.players.findIndex(p => !p || !p.token);
+        i = r.players.findIndex(p => !p);
+        if (i < 0) i = r.players.findIndex(p => !p.token);
         if (i < 0) return send({ t: 'error', msg: r.mode === 'arena' ? 'Арена заповнена' : 'У кімнаті вже двоє' });
       }
-      sit(r, i, m.token, m.name);
+      sit(r, i, m.token, m.name, m.color);
     } else if (m.t === 'ping') {
       send({ t: 'pong', at: m.at });
+    } else if (m.t === 'watch') {          // смотреть общую арену, не участвуя
+      if (lobby.watchers.size >= 50) return send({ t: 'error', msg: 'Забагато глядачів, спробуйте пізніше' });
+      leave();
+      room = lobby; slot = -1;
+      watcher = { ws, follow: -1, cam: null, ack: room.seq || 0, last: room.seq || 0, lag: false };
+      room.watchers.add(watcher);
+      send({ t: 'joined', code: room.code, you: -1, token: null, key: null });
+      send(room.snapshot(true, -1, watcher));
+    } else if (watcher) {
+      if (m.t === 'ack' && Number.isInteger(m.n)) watcher.ack = m.n;
+      else if (m.t === 'follow') {
+        const live = room.tanks.map(t => t.p).sort((a, b) => a - b);
+        watcher.follow = live.find(p => p > watcher.follow) ?? live[0] ?? -1;
+      }
     } else if (room) {
       const p = room.players[slot];
       if (!p || p.ws !== ws) return;
       if (m.t === 'bots') {
-        if (slot === 0 && room.mode === 'arena') room.botsOn = !!m.on;
+        if (slot === 0 && room.mode === 'arena' && !room.open) room.botsOn = !!m.on;
       } else if (m.t === 'ack') {
         if (Number.isInteger(m.n)) p.ack = m.n;
       } else if (m.t === 'reinvite') {       // хозяин отзывает старое приглашение, если друг отвалился
         const friend = room.players[1];
-        if (slot !== 0 || friend?.ws) return;
+        if (slot !== 0 || friend?.ws || room.open) return;
         room.key = crypto.randomBytes(16).toString('hex');
         if (friend) friend.token = null;
         send({ t: 'key', key: room.key });
@@ -821,7 +906,7 @@ setInterval(() => {
     r.step();
     r.broadcast();
     if (r.players.some(p => p?.ws)) r.emptySince = Date.now();
-    else if (Date.now() - r.emptySince > 10 * 60000) rooms.delete(code);
+    else if (!r.open && Date.now() - r.emptySince > 10 * 60000) rooms.delete(code);
   }
 }, 1000 * DT);
 setInterval(() => wss.clients.forEach(ws => {

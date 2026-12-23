@@ -18,6 +18,12 @@ button.alt{background:#2b3447;color:#eef1f7}
 .tip{font-size:12px;opacity:.7;text-align:center;max-width:320px}
 #nick{width:min(320px,100%);padding:11px;border-radius:8px;border:1px solid #3a4560;background:#1b2130;text-align:center;font-size:16px;-webkit-user-select:text;user-select:text;touch-action:manipulation}
 #menu button[hidden]{display:none}
+#colors{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;width:min(320px,100%)}
+#menu #colors button{width:44px;height:30px;padding:0;border:3px solid transparent}
+#menu #colors button.on{border-color:#fff}
+#watchbar{display:none;grid-row:3;grid-column:1/-1;align-self:center;justify-self:center;flex-direction:column;gap:10px;width:min(80vw,280px)}
+#game.watch #watchbar{display:flex}
+#game.watch #pad,#game.watch #fire{display:none}
 #level{display:flex;gap:8px;width:min(320px,100%)}
 #menu #level button{flex:1;width:auto;background:#2a3346;color:#eef1f7;padding:10px}
 #menu #level button.on{background:#3ddc97;color:#06281a}
@@ -50,6 +56,7 @@ canvas{width:100%;height:100%;display:block;image-rendering:pixelated;background
 @media (orientation:landscape){
   #game{grid-template:"pad hud fire" auto "pad screen fire" 1fr / 1fr auto 1fr}
   #screen{width:min(84vh,56vw);width:min(84dvh,56vw)}
+  #watchbar{grid-row:1/-1;grid-column:3;width:min(22vw,200px)}
   #pad{width:min(22vw,190px)}#fire span{width:min(21vw,180px)}
 }
 </style>
@@ -59,6 +66,9 @@ canvas{width:100%;height:100%;display:block;image-rendering:pixelated;background
   <h1>TANKS<br>2026</h1>
   <p>Танковий бій: сам, удвох або ареною</p>
   <input id="nick" maxlength="10" placeholder="Ваш нікнейм" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <div id="colors" role="group" aria-label="Колір танка"></div>
+  <button id="lobby">Загальна арена: бій триває</button>
+  <button id="watch" class="alt">Дивитися бій</button>
   <div id="level">
     <button type="button" data-hard="0">Легкий</button><button type="button" data-hard="1">Складний</button>
   </div>
@@ -68,7 +78,7 @@ canvas{width:100%;height:100%;display:block;image-rendering:pixelated;background
   <button id="duel" class="alt">Дуель: один проти одного</button>
   <button id="enter" hidden>Увійти в гру</button>
   <button id="arena">Арена: кожен сам за себе</button>
-  <p style="margin-top:12px;text-align:center">Друзі заходять лише за вашим посиланням-запрошенням</p>
+  <p style="margin-top:12px;text-align:center">У загальну арену може зайти будь-хто. У ваші кімнати — лише за посиланням-запрошенням</p>
   <p class="tip" id="ios" hidden>Щоб грати на весь екран на iPhone: «Поділитися» → «На Початковий екран», і запускайте гру з цієї іконки.</p>
   <div id="err"></div>
 </div>
@@ -84,6 +94,11 @@ canvas{width:100%;height:100%;display:block;image-rendering:pixelated;background
   </div>
   <div id="pad"><i>▲</i><i>▶</i><i>▼</i><i>◀</i></div>
   <button id="fire"><span>ВОГОНЬ</span></button>
+  <div id="watchbar">
+    <button id="follow" class="alt">Інший танк ▶</button>
+    <button id="play">Грати</button>
+    <button id="leave" class="alt">Меню</button>
+  </div>
 </div>
 
 <script>
@@ -93,6 +108,7 @@ const T = 16;
 const PROTO = 2;   // версия обмена с сервером
 const COLORS = ['#ffb224', '#3ddc97', '#4fa8ff', '#ff6bd5', '#ff7a45', '#b58cff', '#e8e05a', '#5ce1e6', '#ff5c6c', '#9be15d', '#f2f2f2', '#c58b5c'];
 const ENEMY = ['#b9c2d6', '#ff6b8a', '#a78bfa'];
+let watching = false, spawnAt = 0, hadOwn = false;
 let ws, code = null, token = null, key = null, you = 0, S = null, map = '', booms = [], dir = -1, fire = false, sent = '';
 
 const store = {
@@ -113,9 +129,11 @@ function connect(first) {
     else if (m.t === 'joined') {
       code = m.code; you = m.you; token = m.token;
       key = m.key;
-      store.set('tok:' + code, token);
+      watching = you < 0; S = null; hadOwn = false;
+      $('game').classList.toggle('watch', watching);
+      if (token) store.set('tok:' + code, token);
       // секрет убираем из адресной строки, чтобы не утёк на скриншоте
-      history.replaceState(null, '', location.pathname + '#room=' + code);
+      history.replaceState(null, '', location.pathname + (watching ? '' : '#room=' + code));
       $('menu').style.display = 'none'; $('game').style.display = 'grid';
     } else if (m.t === 'key') { key = m.key; invite(); }
     else if (m.t === 'pong') ping = Math.round(performance.now() - m.at);
@@ -136,7 +154,7 @@ function connect(first) {
   const sock = ws;
   ws.onclose = () => {
     if (sock !== ws) return;
-    if (code) { overlay('Зв’язок втрачено', 'Підключаюся знову…'); setTimeout(() => connect({ t: 'join', code, token, key }), 1500); }
+    if (code) { overlay('Зв’язок втрачено', 'Підключаюся знову…'); setTimeout(() => connect(watching ? { t: 'watch' } : { t: 'join', code, token, key }), 1500); }
   };
 }
 
@@ -144,9 +162,25 @@ function showMenu(msg) {
   $('menu').style.display = 'flex'; $('game').style.display = 'none';
   $('err').textContent = msg || '';
   history.replaceState(null, '', location.pathname);
-  for (const id of ['solo', 'coop', 'duel', 'arena', 'level', 'levelTip']) $(id).style.display = '';
+  for (const id of MENU_IDS) $(id).style.display = '';
   $('enter').hidden = true;
+  S = null; watching = false; $('game').classList.remove('watch');
 }
+const MENU_IDS = ['solo', 'coop', 'duel', 'arena', 'level', 'levelTip', 'lobby', 'watch'];
+let color = Number(store.get('color') || 0) % COLORS.length || 0;
+COLORS.forEach((c, i) => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.style.background = c; b.setAttribute('aria-label', 'Колір ' + (i + 1));
+  b.onclick = () => pickColor(i);
+  $('colors').append(b);
+});
+function pickColor(i) {
+  color = i; store.set('color', String(i));
+  [...$('colors').children].forEach((b, j) => { b.classList.toggle('on', j === i); b.setAttribute('aria-pressed', j === i); });
+}
+pickColor(color);
+// цвет игрока номер p приходит с сервера
+const colorOf = p => COLORS[S?.cl?.[p] ?? p] || COLORS[0];
 let hard = false;
 try { hard = localStorage.getItem('hard') === '1'; } catch {}
 function setLevel(v) {
@@ -159,20 +193,26 @@ for (const b of $('level').children) b.onclick = () => setLevel(b.dataset.hard =
 setLevel(hard);
 $('bots').onclick = () => ws.send(JSON.stringify({ t: 'bots', on: !S.bots }));
 $('inv').onclick = () => invite($('inv'), 'Покликати друзів');
-for (const mode of ['solo', 'coop', 'duel', 'arena']) $(mode).onclick = () => connect({ t: 'create', mode, hard, name: nickValue() });
+for (const mode of ['solo', 'coop', 'duel', 'arena']) $(mode).onclick = () => connect({ t: 'create', mode, hard, name: nickValue(), color });
 const hash = new URLSearchParams(location.hash.slice(1));
 const invited = hash.get('room');
 $('nick').value = store.get('nick') || '';
 $('nick').onchange = () => store.set('nick', $('nick').value.trim());
 const nickValue = () => $('nick').value.trim();
+const joinLobby = () => ({ t: 'join', code: 'MAIN', token: store.get('tok:MAIN'), name: nickValue(), color });
+$('lobby').onclick = () => { store.set('nick', nickValue()); $('nick').blur(); connect(joinLobby()); };
+$('watch').onclick = () => connect({ t: 'watch' });
+$('follow').onclick = () => ws.send(JSON.stringify({ t: 'follow' }));
+$('play').onclick = () => ws.send(JSON.stringify({ ...joinLobby(), v: PROTO }));
+$('leave').onclick = () => { code = null; ws.close(); showMenu(); };
 function joinInvited() {
   store.set('nick', nickValue()); $('nick').blur();
-  connect({ t: 'join', code: invited, token: store.get('tok:' + invited), key: hash.get('k'), name: nickValue() });
+  connect({ t: 'join', code: invited, token: store.get('tok:' + invited), key: hash.get('k'), name: nickValue(), color });
 }
 // по приглашению без сохранённого ника сначала спрашиваем его
 if (invited && (nickValue() || store.get('tok:' + invited))) joinInvited();
 else if (invited) {
-  for (const id of ['solo', 'coop', 'duel', 'arena', 'level', 'levelTip']) $(id).style.display = 'none';
+  for (const id of MENU_IDS) $(id).style.display = 'none';
   $('enter').hidden = false; $('enter').onclick = joinInvited;
 }
 
@@ -210,7 +250,7 @@ function boostHud() {
   let me = S.tk.find(t => t[3] === you);
   const type = (me && me[8]) || (S.fort > 0 ? 'fort' : 0);
   let left = type === 'fort' ? S.fort : me && me[9];
-  const boss = S.mode === 'arena' && S.boss === you;
+  const boss = S.mode === 'arena' && !watching && S.boss === you;
   $('boost').style.display = type || boss ? 'flex' : 'none';
   if (boss) {
     const c = $('bicon').getContext('2d');
@@ -227,14 +267,14 @@ function boostHud() {
 
 function hud() {
   boostHud();
-  $('inv').hidden = $('bots').hidden = !(S.mode === 'arena' && you === 0);
+  $('inv').hidden = $('bots').hidden = !(S.mode === 'arena' && you === 0 && code !== 'MAIN');
   const botsText = S.bots ? 'Боти: є' : 'Боти: немає';
   if ($('bots').textContent !== botsText) $('bots').textContent = botsText;
   if (S.mode === 'arena') return arenaHud();
   const duel = S.mode === 'duel';
   [0, 1].forEach(i => {
     const el = $('p' + (i + 1)), p = S.pl[i];
-    el.style.color = COLORS[i];
+    el.style.color = colorOf(i);
     el.textContent = !p ? (S.mode === 'solo' ? '' : '—') : (i === you ? 'Ви ' : 'Друг ') + '♥' + Math.max(0, p[0]) + (duel ? '' : ' ' + p[1]);
   });
   $('mid').textContent = (duel ? 'дуель' : 'рів.' + S.lv + ' вороги ' + S.left) + (S.hard ? ' · складно' : '') + (ping ? ' · ' + ping + 'мс' : '');
@@ -253,9 +293,9 @@ function arenaHud() {
   $('overlay').style.display = S.dead ? 'flex' : 'none';
   if (S.dead) overlay('Танк підбито', 'Зараз повернетесь у бій');
   const mine = S.top.find(r => r[0] === you), lead = S.top[0];
-  $('p1').style.color = COLORS[you]; $('p1').textContent = 'Ви ' + (mine ? mine[1] : 0);
+  $('p1').style.color = watching ? '' : colorOf(you); $('p1').textContent = watching ? 'Глядач' : 'Ви ' + (mine ? mine[1] : 0);
   $('mid').textContent = 'арена · ' + S.top.length + ' грав.' + (ping ? ' · ' + ping + 'мс' : '');
-  $('p2').style.color = lead ? COLORS[lead[0]] : ''; $('p2').textContent = lead ? '1: ' + nick(lead[0]) + ' ' + lead[1] : '';
+  $('p2').style.color = lead ? colorOf(lead[0]) : ''; $('p2').textContent = lead ? '1: ' + nick(lead[0]) + ' ' + lead[1] : '';
 }
 function crownIcon(c, x, y, k) {
   c.fillStyle = '#ffd84d';
@@ -277,12 +317,13 @@ function arenaOverlay(now, cx, cy) {
   for (const [x, y, p, flag] of S.mm) {
     // обычные танки — точки, цель охоты — крупная в красной мигающей рамке, босс — корона
     const px = mx + x * k, py = my + y * k;
-    if (flag === 2) { rect('#12161f', px - 7, py - 6, 14, 12); crownIcon(ctx, px - 5, py - 3.5, 1); rect(COLORS[p], px - 5, py + 3.5, 10, 2); continue; }
+    if (flag === 2) { rect('#12161f', px - 7, py - 6, 14, 12); crownIcon(ctx, px - 5, py - 3.5, 1); rect(colorOf(p), px - 5, py + 3.5, 10, 2); continue; }
     if (flag === 1) rect(Math.floor(now / 250) % 2 ? '#ff3b30' : '#fff', px - 5, py - 5, 10, 10);
     const r = flag ? 6 : 4;
-    rect(COLORS[p], px - r / 2, py - r / 2, r, r);
+    if (p === (watching ? S.watch : you)) rect('#fff', px - r / 2 - 2, py - r / 2 - 2, r + 4, r + 4);
+    rect(colorOf(p), px - r / 2, py - r / 2, r, r);
   }
-  S.top.slice(0, 3).forEach(([p, score], n) => label((n + 1) + '. ' + nick(p) + ' ' + score, 10, 366 + n * 18, COLORS[p]));
+  S.top.slice(0, 3).forEach(([p, score], n) => label((n + 1) + '. ' + nick(p) + ' ' + score, 10, 366 + n * 18, colorOf(p)));
   // охота: объявление и стрелка на цель, если она за экраном
   const who = S.boss >= 0 ? S.boss : S.mark;
   if (who < 0) return;
@@ -412,7 +453,7 @@ function tile(v, x, y, now) {
 }
 
 function tank([x, y, d, p, kind, shield, carrier, hp, boost, , flag], now) {
-  let color = p >= 0 ? COLORS[p] : ENEMY[kind];
+  let color = p >= 0 ? colorOf(p) : ENEMY[kind];
   if (carrier && Math.floor(now / 200) % 2) color = '#ff3b30';
   ctx.save(); ctx.translate(x + 14, y + 14); ctx.rotate(d * Math.PI / 2);
   const step = Math.floor((x + y) / 4) % 2;
@@ -442,6 +483,19 @@ function heart(bx, by, alive, now) {
   }));
 }
 
+// свой танк: после появления три секунды сходящиеся круги, чтобы сразу найти себя
+function findMe(tk, now) {
+  const me = !watching && tk.find(t => t[3] === you);
+  if (me && !hadOwn) spawnAt = now;
+  hadOwn = !!me;
+  if (!me) return;
+  const x = me[0] + 14, y = me[1] + 14, age = now - spawnAt;
+  if (S.mode !== 'arena') { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(x - 6, y - 26); ctx.lineTo(x + 6, y - 26); ctx.lineTo(x, y - 19); ctx.fill(); }
+  if (age > 3000) return;
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(x, y, 62 - (age % 600) / 600 * 40, 0, Math.PI * 2); ctx.stroke();
+}
+
 let last = 0;
 function draw(now) {
   requestAnimationFrame(draw);
@@ -452,7 +506,7 @@ function draw(now) {
   const tk = S.tv ? ahead(S.tk, S.tv, k) : S.tk, bl = S.bv ? ahead(S.bl, S.bv, k) : S.bl;
   const arena = S.mode === 'arena', n = Math.sqrt(map.length);
   // камера идёт за своим танком так же плавно; после гибели стоит там, где сказал сервер
-  const own = arena && tk.find(t => t[3] === you), max = n * T - 416;
+  const own = arena && tk.find(t => t[3] === (watching ? S.watch : you)), max = n * T - 416;
   const [cx, cy] = own ? [own[0], own[1]].map(v => Math.max(0, Math.min(max, v + 14 - 208))) : arena ? S.cam : [0, 0];
   const seen = (x, y) => !arena || (x > cx - T && x < cx + 416 && y > cy - T && y < cy + 416);
   const tiles = bush => { for (let i = 0; i < map.length; i++) { const x = (i % n) * T, y = Math.floor(i / n) * T; if (map[i] !== '0' && (map[i] === '4') === bush && seen(x, y)) tile(map[i], x, y, now); } };
@@ -477,7 +531,8 @@ function draw(now) {
     for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; rect(i % 2 ? '#ffb224' : '#fff6c2', b.x + Math.cos(a) * r - 2, b.y + Math.sin(a) * r - 2, 5, 5); }
   }
   // подписи рисуем после кустов, чтобы ники всегда читались
-  if (arena) for (const t of tk) label(S.nm[t[3]], t[0] + 14, t[1] + (t[1] - cy < 24 ? 40 : t[10] === 2 ? -30 : -11), COLORS[t[3]], 'center', 10);
+  if (arena) for (const t of tk) label(t[3] === you ? '▼ ВИ ▼' : S.nm[t[3]], t[0] + 14, t[1] + (t[1] - cy < 24 ? 40 : t[10] === 2 ? -30 : -11), t[3] === you ? '#fff' : colorOf(t[3]), 'center', t[3] === you ? 12 : 10);
+  findMe(tk, now);
   ctx.restore();
   if (arena) arenaOverlay(now, cx, cy);
 }
