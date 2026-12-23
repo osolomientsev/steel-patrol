@@ -85,7 +85,7 @@ class Room {
   constructor(code, mode) {
     this.code = code;
     this.key = crypto.randomBytes(16).toString('hex'); // секрет из ссылки-приглашения
-    this.mode = mode === 'duel' ? 'duel' : 'coop';
+    this.mode = mode === 'duel' || mode === 'solo' ? mode : 'coop';
     this.players = [null, null];
     this.state = 'wait';
     this.level = 0;
@@ -116,6 +116,12 @@ class Room {
     });
   }
 
+  // в одиночной игре хватает одного игрока, в остальных режимах нужны оба
+  ready() {
+    const need = this.mode === 'solo' ? this.players.slice(0, 1) : this.players;
+    return need.every(p => p?.ws && !p.away);
+  }
+
   spawnPlayer(i) {
     const [x, y] = (this.mode === 'duel' ? SPAWN_DUEL : SPAWN_P)[i];
     this.tanks = this.tanks.filter(t => t.p !== i);
@@ -139,7 +145,7 @@ class Room {
         const v = this.map[ty * N + tx];
         if (v === BRICK || v === STEEL || v === WATER) return true;
       }
-    if (this.mode === 'coop' && overlap(x, y, SIZE, SIZE, BASE.x, BASE.y, BASE.w, BASE.h)) return true;
+    if (this.mode !== 'duel' && overlap(x, y, SIZE, SIZE, BASE.x, BASE.y, BASE.w, BASE.h)) return true;
     return this.tanks.some(o => o !== t && overlap(x, y, SIZE, SIZE, o.x, o.y, SIZE, SIZE)
       && !overlap(t.x, t.y, SIZE, SIZE, o.x, o.y, SIZE, SIZE)); // уже слипшиеся могут разъехаться
   }
@@ -218,7 +224,7 @@ class Room {
     for (const t of this.tanks) {
       if (t === b.owner || !overlap(b.x, b.y, BS, BS, t.x, t.y, SIZE, SIZE)) continue;
       if (b.p < 0 && t.p < 0) continue;                              // враги друг друга не бьют
-      if (this.mode === 'coop' && b.p >= 0 && t.p >= 0) return true; // свои не ранят своих
+      if (this.mode !== 'duel' && b.p >= 0 && t.p >= 0) return true; // свои не ранят своих
       if (t.shield > 0) return true;
       if (t.p < 0 && --t.hp > 0) return true;
       this.killTank(t, b.p);
@@ -229,10 +235,10 @@ class Room {
 
   step() {
     if (this.state !== 'play') return;
-    if (this.players.some(p => !p || !p.ws || p.away)) return; // пауза, пока оба не в игре
+    if (!this.ready()) return; // пауза, пока не все в игре
 
     this.players.forEach((p, i) => {
-      if (p.respawn > 0 && (p.respawn -= DT) <= 0) this.spawnPlayer(i);
+      if (p?.respawn > 0 && (p.respawn -= DT) <= 0) this.spawnPlayer(i);
     });
 
     for (const t of [...this.tanks]) {
@@ -289,7 +295,7 @@ class Room {
     this.spawnTimer -= DT;
     if (this.enemiesLeft > 0 && alive < 4 && this.spawnTimer <= 0) { this.spawnEnemy(); this.spawnTimer = 2; }
 
-    if (this.players.every(p => p.lives <= 0)) this.state = 'over';
+    if (this.players.every(p => !p || p.lives <= 0)) this.state = 'over';
     else if (this.enemiesLeft === 0 && !this.tanks.some(t => t.p < 0)) this.state = 'clear';
   }
 
@@ -354,7 +360,7 @@ wss.on('connection', ws => {
     Object.assign(p, { ws, away: false, dir: -1, fire: false, tap: false });
     r.players[i] = p;
     send({ t: 'joined', code: r.code, you: i, token: p.token, key: i === 0 ? r.key : null });
-    if (r.state === 'wait' && r.players.every(x => x?.ws)) r.start(0);
+    if (r.state === 'wait' && r.ready()) r.start(0);
     send(r.snapshot(true));
   };
 
@@ -374,6 +380,7 @@ wss.on('connection', ws => {
       let i = r.players.findIndex(p => p?.token && p.token === m.token);
       if (i < 0) {
         if (m.key !== r.key) return send({ t: 'error', msg: 'Приглашение недействительно' });
+        if (r.mode === 'solo') return send({ t: 'error', msg: 'Это одиночная игра' });
         i = r.players.findIndex(p => !p || !p.token);
         if (i < 0) return send({ t: 'error', msg: 'В комнате уже двое' });
       }
