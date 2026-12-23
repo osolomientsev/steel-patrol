@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="ru">
+<html lang="uk">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>Стальной дозор</title>
+<title>Сталевий дозор</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;overflow:hidden;background:#12161f;color:#eef1f7;font-family:ui-monospace,Menlo,Consolas,monospace}
@@ -23,6 +23,9 @@ button.alt{background:#2b3447;color:#eef1f7}
 canvas{width:100%;height:100%;display:block;image-rendering:pixelated;background:#000}
 #overlay{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(5,8,14,.82);text-align:center;padding:16px}
 #overlay b{font-size:22px}
+#boost{position:absolute;left:6px;top:6px;display:none;align-items:center;gap:6px;padding:4px 8px 4px 4px;background:rgba(5,8,14,.75);border-radius:8px;font-size:12px;pointer-events:none}
+#boost canvas{width:24px;height:24px;background:none}
+#boost i{display:block;height:3px;background:#ffb224;margin-top:2px}
 #pad{grid-area:pad;align-self:center;justify-self:center;position:relative;width:min(46vw,190px);aspect-ratio:1;border-radius:50%;background:#1b2130;touch-action:none}
 #pad i{position:absolute;width:34%;height:34%;display:flex;align-items:center;justify-content:center;background:#2b3447;border-radius:10px;font-style:normal;font-size:22px;pointer-events:none}
 #pad i.on{background:#ffb224;color:#1a1200}
@@ -38,12 +41,12 @@ canvas{width:100%;height:100%;display:block;image-rendering:pixelated;background
 </head>
 <body>
 <div id="menu">
-  <h1>СТАЛЬНОЙ<br>ДОЗОР</h1>
-  <p>Танковый бой для одного или двоих</p>
-  <button id="solo">Играть одному</button>
-  <button id="coop">Вместе защищать базу</button>
-  <button id="duel" class="alt">Дуэль: друг против друга</button>
-  <p style="margin-top:12px;text-align:center">Друг входит только по вашей ссылке-приглашению</p>
+  <h1>СТАЛЕВИЙ<br>ДОЗОР</h1>
+  <p>Танковий бій для одного або двох</p>
+  <button id="solo">Грати самому</button>
+  <button id="coop">Разом захищати базу</button>
+  <button id="duel" class="alt">Дуель: один проти одного</button>
+  <p style="margin-top:12px;text-align:center">Друг заходить лише за вашим посиланням-запрошенням</p>
   <div id="err"></div>
 </div>
 
@@ -51,10 +54,11 @@ canvas{width:100%;height:100%;display:block;image-rendering:pixelated;background
   <div id="hud"><span id="p1"></span><span id="mid"></span><span id="p2"></span></div>
   <div id="screen">
     <canvas id="cv" width="416" height="416"></canvas>
+    <div id="boost"><canvas id="bicon" width="24" height="24"></canvas><div><span id="bname"></span><i id="bbar"></i></div></div>
     <div id="overlay"><b id="title"></b><div id="sub"></div><button id="act"></button></div>
   </div>
   <div id="pad"><i>▲</i><i>▶</i><i>▼</i><i>◀</i></div>
-  <button id="fire">ОГОНЬ</button>
+  <button id="fire">ВОГОНЬ</button>
 </div>
 
 <script>
@@ -96,7 +100,7 @@ function connect(first) {
   const sock = ws;
   ws.onclose = () => {
     if (sock !== ws) return;
-    if (code) { overlay('Связь потеряна', 'Переподключаюсь…'); setTimeout(() => connect({ t: 'join', code, token, key }), 1500); }
+    if (code) { overlay('Зв’язок втрачено', 'Підключаюся знову…'); setTimeout(() => connect({ t: 'join', code, token, key }), 1500); }
   };
 }
 
@@ -124,25 +128,51 @@ const next = () => ws.send(JSON.stringify({ t: 'next' }));
 async function invite() {
   const url = location.origin + location.pathname + '#room=' + code + '&k=' + key;
   try {
-    if (navigator.share) await navigator.share({ title: 'Стальной дозор', text: 'Заходи играть', url });
-    else { await navigator.clipboard.writeText(url); $('act').textContent = 'Ссылка скопирована'; setTimeout(() => $('act').textContent = 'Позвать друга', 1500); }
+    if (navigator.share) await navigator.share({ title: 'Сталевий дозор', text: 'Заходь грати', url });
+    else { await navigator.clipboard.writeText(url); $('act').textContent = 'Посилання скопійовано'; setTimeout(() => $('act').textContent = 'Покликати друга', 1500); }
   } catch {}
 }
 
+const NAMES = { armor: 'Броня', double: 'Дві кулі', rapid: 'Скорострільність', pierce: 'Бронебійний', fort: 'Броня бази', life: 'Життя' };
+// значки бустов: свои, нарисованы кодом, поле 24x24
+function icon(c, type, x, y) {
+  const q = (col, a, b, w, h) => { c.fillStyle = col; c.fillRect(x + a, y + b, w, h); };
+  if (type === 'armor') { q('#7de2ff', 4, 3, 16, 10); q('#7de2ff', 6, 13, 12, 4); q('#7de2ff', 9, 17, 6, 4); q('#12161f', 11, 6, 2, 11); q('#12161f', 7, 9, 10, 2); }
+  else if (type === 'double') for (const a of [5, 14]) { q('#fff6c2', a + 1, 3, 3, 3); q('#ffb224', a, 6, 5, 11); q('#d0704a', a, 18, 5, 3); }
+  else if (type === 'rapid') { q('#ffe14d', 11, 2, 7, 5); q('#ffe14d', 8, 7, 7, 4); q('#ffe14d', 6, 11, 12, 3); q('#ffe14d', 10, 14, 5, 4); q('#ffe14d', 7, 18, 5, 4); }
+  else if (type === 'fort') { q('#aab6cc', 3, 4, 18, 4); q('#aab6cc', 3, 8, 4, 13); q('#aab6cc', 17, 8, 4, 13); q('#ff3b5c', 8, 11, 3, 3); q('#ff3b5c', 13, 11, 3, 3); q('#ff3b5c', 8, 13, 8, 3); q('#ff3b5c', 10, 16, 4, 3); }
+  else if (type === 'pierce') { q('#ff6b5b', 10, 2, 4, 3); q('#ff6b5b', 8, 5, 8, 4); q('#eef1f7', 7, 9, 10, 9); q('#aab6cc', 5, 18, 14, 4); }
+  else { q('#ff6b8a', 4, 5, 7, 7); q('#ff6b8a', 13, 5, 7, 7); q('#ff6b8a', 5, 10, 14, 4); q('#ff6b8a', 8, 14, 8, 3); q('#ff6b8a', 10, 17, 4, 3); }
+}
+
+function boostHud() {
+  // свой буст, а если его нет, общая броня базы (например, после гибели танка)
+  let me = S.tk.find(t => t[3] === you);
+  const type = (me && me[8]) || (S.fort > 0 ? 'fort' : 0);
+  const left = type === 'fort' ? S.fort : me && me[9];
+  $('boost').style.display = type ? 'flex' : 'none';
+  if (!type) return;
+  const c = $('bicon').getContext('2d');
+  c.clearRect(0, 0, 24, 24); icon(c, type, 0, 0);
+  $('bname').textContent = NAMES[type] + ' ' + left + 'с';
+  $('bbar').style.width = Math.min(100, left / 30 * 100) + '%';
+}
+
 function hud() {
+  boostHud();
   const duel = S.mode === 'duel';
   [0, 1].forEach(i => {
     const el = $('p' + (i + 1)), p = S.pl[i];
     el.style.color = COLORS[i];
-    el.textContent = !p ? (S.mode === 'solo' ? '' : '—') : (i === you ? 'Вы ' : 'Друг ') + (duel ? p[1] : '♥' + Math.max(0, p[0]) + ' ' + p[1]);
+    el.textContent = !p ? (S.mode === 'solo' ? '' : '—') : (i === you ? 'Ви ' : 'Друг ') + '♥' + Math.max(0, p[0]) + (duel ? '' : ' ' + p[1]);
   });
-  $('mid').textContent = duel ? 'до 5' : 'ур.' + S.lv + ' враги ' + S.left + '';
+  $('mid').textContent = duel ? 'дуель' : 'рів.' + S.lv + ' вороги ' + S.left + '';
 
-  if (S.st === 'wait') overlay('Комната ' + code, you === 0 ? 'Отправьте другу ссылку' : 'Ждём хозяина комнаты', you === 0 ? 'Позвать друга' : '', invite);
-  else if (S.st === 'play' && S.mode !== 'solo' && !S.on.every(Boolean)) overlay('Пауза', 'Ждём, когда друг вернётся', you === 0 ? 'Новое приглашение' : '', () => ws.send(JSON.stringify({ t: 'reinvite' })));
-  else if (S.st === 'play' && S.aw.some(Boolean)) overlay('Пауза', S.aw[you] ? '' : 'Друг отвлёкся, ждём');
-  else if (S.st === 'clear') overlay('Уровень пройден!', '', 'Дальше', next);
-  else if (S.st === 'over') overlay(duel ? (S.win === you ? 'Победа!' : 'Поражение') : 'Игра окончена', duel ? '' : (S.base ? 'Танки закончились' : 'База разрушена'), 'Ещё раз', next);
+  if (S.st === 'wait') overlay('Кімната ' + code, you === 0 ? 'Надішліть другу посилання' : 'Чекаємо господаря кімнати', you === 0 ? 'Покликати друга' : '', invite);
+  else if (S.st === 'play' && S.mode !== 'solo' && !S.on.every(Boolean)) overlay('Пауза', 'Чекаємо, коли друг повернеться', you === 0 ? 'Нове запрошення' : '', () => ws.send(JSON.stringify({ t: 'reinvite' })));
+  else if (S.st === 'play' && S.aw.some(Boolean)) overlay('Пауза', S.aw[you] ? '' : 'Друг відволікся, чекаємо');
+  else if (S.st === 'clear') overlay('Рівень пройдено!', '', 'Далі', next);
+  else if (S.st === 'over') overlay(duel ? (S.win === you ? 'Перемога!' : 'Поразка') : 'Гру закінчено', duel ? '' : (S.base ? 'Танки закінчилися' : 'Базу зруйновано'), 'Ще раз', next);
   else $('overlay').style.display = 'none';
 }
 
@@ -210,7 +240,7 @@ function tile(v, x, y, now) {
   else if (v === '4') { for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) rect((i + j) % 2 ? '#2f7d4a' : '#49a35f', x + i * 4, y + j * 4, 4, 4); }
 }
 
-function tank([x, y, d, p, kind, shield, carrier, hp], now) {
+function tank([x, y, d, p, kind, shield, carrier, hp, boost], now) {
   let color = p >= 0 ? COLORS[p] : ENEMY[kind];
   if (carrier && Math.floor(now / 200) % 2) color = '#ff3b30';
   ctx.save(); ctx.translate(x + 14, y + 14); ctx.rotate(d * Math.PI / 2);
@@ -220,10 +250,22 @@ function tank([x, y, d, p, kind, shield, carrier, hp], now) {
   rect('rgba(0,0,0,.3)', -5, -4, 10, 11);
   rect(color, -3, -2, 6, 7);
   rect('#eef1f7', -2, -15, 4, 13);
-  if (p < 0 && kind === 2) for (let i = 0; i < hp; i++) rect('#fff', -7 + i * 5, 8, 3, 3);
   ctx.restore();
+  for (let i = 0; i < hp; i++) rect(p >= 0 ? '#7dff8a' : '#ff5c5c', x + 14 - hp * 4 + i * 8, y - 3, 6, 3);
+  if (boost === 'armor') { ctx.strokeStyle = '#7de2ff'; ctx.lineWidth = 2; ctx.strokeRect(x - 1, y - 1, 30, 30); }
   if (p === you) rect('#fff', x + 12, y + 29, 4, 3);
   if (shield) { ctx.strokeStyle = Math.floor(now / 120) % 2 ? '#7de2ff' : '#fff'; ctx.lineWidth = 2; ctx.strokeRect(x - 2, y - 2, 32, 32); }
+}
+
+// сердце базы: бьётся, пока цело; после попадания сереет и раскалывается
+const HEART = ['.XX...XX.', 'XooX.XXXX', 'XoXXXXXXX', 'XXXXXXXXX', '.XXXXXXX.', '..XXXXX..', '...XXX...', '....X....'];
+function heart(bx, by, alive, now) {
+  const px = alive && now % 900 < 150 ? 3.4 : 3;
+  const x0 = bx + 16 - px * 4.5, y0 = by + 16 - px * 4;
+  HEART.forEach((row, j) => [...row].forEach((ch, i) => {
+    if (ch === '.' || (!alive && i === 4 + (j % 2))) return;
+    rect(!alive ? '#6b7280' : ch === 'o' ? '#ffc2cc' : '#ff3b5c', x0 + i * px, y0 + j * px, px + 0.3, px + 0.3);
+  }));
 }
 
 let last = 0;
@@ -233,21 +275,18 @@ function draw(now) {
   if (!S) return;
   rect('#000', 0, 0, 416, 416);
   for (let i = 0; i < map.length; i++) if (map[i] !== '0' && map[i] !== '4') tile(map[i], (i % 26) * T, Math.floor(i / 26) * T, now);
-  if (S.mode === 'coop') {
+  if (S.mode !== 'duel') {
     const bx = 192, by = 384;
-    if (S.base) { rect('#5d6b82', bx + 4, by + 22, 24, 8); rect('#aab6cc', bx + 8, by + 16, 16, 6); rect('#eef1f7', bx + 15, by + 2, 2, 14); rect('#e5484d', bx + 17, by + 3, 11, 8); }
-    else { rect('#3a4152', bx + 4, by + 22, 24, 8); rect('#6b7280', bx + 8, by + 18, 6, 4); rect('#6b7280', bx + 19, by + 16, 7, 6); }
+    heart(bx, by, S.base, now);
+    if (S.fort > 0 && (S.fort > 5 || Math.floor(now / 200) % 2)) { ctx.strokeStyle = '#7de2ff'; ctx.lineWidth = 2; ctx.strokeRect(bx - 17, by - 17, 66, 49); }
   }
   S.tk.forEach(t => tank(t, now));
-  S.bl.forEach(([x, y]) => rect('#fff6c2', x, y, 6, 6));
+  S.bl.forEach(([x, y, s]) => rect(s > 6 ? '#ff6b5b' : '#fff6c2', x, y, s, s));
   for (let i = 0; i < map.length; i++) if (map[i] === '4') tile('4', (i % 26) * T, Math.floor(i / 26) * T, now);
-  if (S.bn) {
-    const [x, y, type] = S.bn;
-    if (Math.floor(now / 250) % 3) {
-      rect('#eef1f7', x + 2, y + 2, 28, 28); rect('#12161f', x + 4, y + 4, 24, 24);
-      ctx.fillStyle = '#ffb224'; ctx.font = 'bold 20px monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText({ shield: '◆', power: '★', life: '♥' }[type], x + 16, y + 17);
-    }
+  for (const [x, y, type] of S.bn) {
+    if (Math.floor(now / 250) % 4 === 0) continue;
+    rect('#eef1f7', x + 2, y + 2, 28, 28); rect('#12161f', x + 4, y + 4, 24, 24);
+    icon(ctx, type, x + 4, y + 4);
   }
   booms = booms.filter(b => (b.age += dt) < 0.3);
   for (const b of booms) {

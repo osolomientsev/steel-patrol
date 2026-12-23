@@ -14,6 +14,10 @@ const BASE = { x: 12 * T, y: 24 * T, w: 32, h: 32 };
 const SPAWN_P = [[8 * T, 24 * T], [16 * T, 24 * T]];
 const SPAWN_E = [[0, 0], [12 * T, 0], [24 * T, 0]];
 const SPAWN_DUEL = [[12 * T, 24 * T], [12 * T, 0]];
+const HP = 3;                    // здоровье игрока
+const BOOST_TIME = 30;           // секунд действует буст, одновременно только один
+const BOOSTS = ['armor', 'double', 'rapid', 'pierce', 'fort'];   // fort = броня на базу
+const BASE_WALL = [...[11, 12, 13, 14].map(x => 23 * N + x), ...[24, 25].flatMap(y => [y * N + 11, y * N + 14])];
 
 // Свои карты: 13x13, каждая буква = блок 2x2. b кирпич, s сталь, w вода, g кусты
 const MAPS = [
@@ -92,6 +96,7 @@ class Room {
     this.map = buildMap(0, this.mode === 'duel');
     this.mapDirty = true;
     this.tanks = []; this.bullets = []; this.fx = [];
+    this.bonuses = [];
     this.emptySince = Date.now();
   }
 
@@ -101,16 +106,19 @@ class Room {
     this.map = buildMap(level, duel);
     this.mapDirty = true;
     this.bullets = []; this.fx = []; this.tanks = [];
-    this.bonus = null;
+    this.bonuses = [];
+    this.bonusTimer = 8;
+    this.fort = 0; this.fortOwner = -1;
     this.baseAlive = !duel;
     this.enemiesLeft = duel ? 0 : 12 + level * 3;
     this.spawnTimer = 1;
     this.spawnCount = 0;
     this.winner = null;
     this.state = 'play';
+    for (let i = 0; i < 3; i++) this.dropBonus();   // сразу три буста в случайных местах
     this.players.forEach((p, i) => {
       if (!p) return;
-      if (level === 0) { p.lives = 3; p.score = 0; p.power = 0; }
+      if (level === 0) { p.lives = 3; p.score = 0; }
       p.respawn = 0;
       this.spawnPlayer(i);
     });
@@ -125,7 +133,7 @@ class Room {
   spawnPlayer(i) {
     const [x, y] = (this.mode === 'duel' ? SPAWN_DUEL : SPAWN_P)[i];
     this.tanks = this.tanks.filter(t => t.p !== i);
-    this.tanks.push({ p: i, x: x + 2, y: y + 2, d: this.mode === 'duel' && i === 1 ? 2 : 0, shield: 2.5, cd: 0, speed: 92 });
+    this.tanks.push({ p: i, x: x + 2, y: y + 2, d: this.mode === 'duel' && i === 1 ? 2 : 0, shield: 2.5, cd: 0, speed: 92, hp: HP, boost: null, boostT: 0 });
   }
 
   spawnEnemy() {
@@ -134,7 +142,7 @@ class Room {
     const n = this.spawnCount++;
     this.enemiesLeft--;
     const kind = n % 6 === 5 ? 2 : n % 4 === 2 ? 1 : 0;   // 0 обычный, 1 быстрый, 2 тяжёлый
-    this.tanks.push({ p: -1, kind, hp: kind === 2 ? 3 : 1, x: x + 2, y: y + 2, d: 2, shield: 0, cd: 1,
+    this.tanks.push({ p: -1, kind, hp: kind === 2 ? 3 : 2, x: x + 2, y: y + 2, d: 2, shield: 0, cd: 1,
       speed: [52, 88, 40][kind], turn: 1, carrier: n % 4 === 3 });
   }
 
@@ -168,13 +176,17 @@ class Room {
   }
 
   shoot(t) {
-    const power = t.p >= 0 ? this.players[t.p].power : 0;
-    const mine = this.bullets.filter(b => b.owner === t).length;
-    if (t.cd > 0 || mine >= (power >= 2 ? 2 : 1)) return;
-    t.cd = t.p >= 0 ? 0.3 : 1.2;
+    const boost = t.boost;
+    const max = boost === 'double' ? 4 : boost === 'rapid' ? 3 : 1;
+    if (t.cd > 0 || this.bullets.filter(b => b.owner === t).length >= max) return;
+    t.cd = t.p < 0 ? 1.2 : boost === 'rapid' ? 0.12 : 0.35;
     const [dx, dy] = DIRS[t.d];
-    this.bullets.push({ owner: t, p: t.p, d: t.d, v: power >= 1 ? 330 : 240, strong: power >= 3,
-      x: t.x + SIZE / 2 - BS / 2 + dx * SIZE / 2, y: t.y + SIZE / 2 - BS / 2 + dy * SIZE / 2 });
+    const size = boost === 'pierce' ? 12 : BS;
+    for (const side of boost === 'double' ? [-7, 7] : [0]) {
+      this.bullets.push({ owner: t, p: t.p, d: t.d, size, v: boost === 'rapid' ? 340 : 250, pierce: boost === 'pierce',
+        x: t.x + SIZE / 2 - size / 2 + dx * SIZE / 2 + Math.abs(dy) * side,
+        y: t.y + SIZE / 2 - size / 2 + dy * SIZE / 2 + Math.abs(dx) * side });
+    }
   }
 
   boom(x, y, big) { this.fx.push([Math.round(x), Math.round(y), big ? 1 : 0]); }
@@ -184,11 +196,11 @@ class Room {
     this.boom(t.x + SIZE / 2, t.y + SIZE / 2, true);
     if (t.p >= 0) {
       const p = this.players[t.p];
-      p.power = 0;
       if (this.mode === 'duel') {
         const other = this.players[1 - t.p];
-        if (++other.score >= 5) { this.state = 'over'; this.winner = 1 - t.p; }
-        else p.respawn = 1.5;
+        other.score++;
+        if (--p.lives > 0) p.respawn = 1.5;          // 3 жизни: кончились, победил другой
+        else { this.state = 'over'; this.winner = 1 - t.p; }
       } else if (--p.lives > 0) p.respawn = 1.5;
     } else {
       if (byPlayer >= 0) this.players[byPlayer].score += [100, 200, 300][t.kind];
@@ -196,37 +208,87 @@ class Room {
     }
   }
 
+  // бонус появляется на свободном месте, не больше трёх на карте
   dropBonus() {
-    this.bonus = { type: ['shield', 'power', 'life'][Math.floor(Math.random() * 3)],
-      x: (1 + Math.floor(Math.random() * 11)) * 32, y: (2 + Math.floor(Math.random() * 9)) * 32, ttl: 12 };
+    if (this.bonuses.length >= 3) return;
+    for (let tries = 0; tries < 60; tries++) {
+      const x = Math.floor(Math.random() * 13) * 32, y = (1 + Math.floor(Math.random() * 11)) * 32;
+      const free = [0, 1, N, N + 1].every(o => [EMPTY, BUSH].includes(this.map[y / T * N + x / T + o]));
+      if (!free || this.tanks.some(t => overlap(x, y, 32, 32, t.x, t.y, SIZE, SIZE))
+        || this.bonuses.some(b => Math.abs(b.x - x) + Math.abs(b.y - y) < 160)) continue;   // не кучкуются
+      const life = this.mode !== 'duel' && Math.random() < 0.1;
+      const pool = this.mode === 'duel' ? BOOSTS.filter(k => k !== 'fort') : BOOSTS;   // в дуэли базы нет
+      this.bonuses.push({ type: life ? 'life' : pool[Math.floor(Math.random() * pool.length)], x, y, ttl: 20 });
+      return;
+    }
+  }
+
+  // стенка вокруг базы; клетки под танками не трогаем, чтобы никого не замуровать
+  setBaseWall(v) {
+    for (const i of BASE_WALL) {
+      const x = (i % N) * T, y = Math.floor(i / N) * T;
+      if (!this.tanks.some(t => overlap(x, y, T, T, t.x, t.y, SIZE, SIZE))) this.map[i] = v;
+    }
+    this.mapDirty = true;
+  }
+
+  endFort() {
+    if (this.fortOwner < 0) return;
+    this.fort = 0; this.fortOwner = -1;
+    this.setBaseWall(BRICK);                          // стенка возвращается целой
+  }
+
+  updateBonuses() {
+    if (this.fort > 0 && (this.fort -= DT) <= 0) this.endFort();
+    if ((this.bonusTimer -= DT) <= 0) { this.dropBonus(); this.bonusTimer = 8; }
+    for (const b of [...this.bonuses]) {
+      b.ttl -= DT;
+      const t = this.tanks.find(t => t.p >= 0 && overlap(t.x, t.y, SIZE, SIZE, b.x, b.y, 32, 32));
+      if (t) {
+        const p = this.players[t.p];
+        if (b.type === 'life') p.lives++;
+        else {                                       // новый буст заменяет старый и чинит танк
+          if (this.fortOwner === t.p) this.endFort();
+          t.boost = b.type; t.boostT = BOOST_TIME; t.hp = HP;
+          if (b.type === 'fort') { this.fort = BOOST_TIME; this.fortOwner = t.p; this.setBaseWall(STEEL); }
+        }
+        if (this.mode !== 'duel') p.score += 500;
+      }
+      if (t || b.ttl <= 0) this.bonuses = this.bonuses.filter(o => o !== b);
+    }
   }
 
   // true, если пуля во что-то попала
   hit(b) {
-    if (b.x < 0 || b.y < 0 || b.x + BS > W || b.y + BS > W) return true;
+    const S = b.size;
+    if (b.x < 0 || b.y < 0 || b.x + S > W || b.y + S > W) return true;
     // взрыв шириной в танк, чтобы одним выстрелом пробивать проезд в половину блока
-    const side = b.d & 1, cx = b.x + BS / 2, cy = b.y + BS / 2;
+    const side = b.d & 1, cx = b.x + S / 2, cy = b.y + S / 2;
     let solid = false;
+    if (this.fort > 0 && overlap(b.x, b.y, S, S, BASE.x - T, BASE.y - T, BASE.w + 2 * T, BASE.h + T)) return true; // база под бронёй
     const at = (x, y) => (x >= 0 && y >= 0 && x < W && y < W) ? Math.floor(y / T) * N + Math.floor(x / T) : -1;
     const cells = [-10, 0, 10].map(o => at(cx + (side ? 0 : o), cy + (side ? o : 0)));
     const core = at(cx, cy);
     if (core >= 0 && (this.map[core] === BRICK || this.map[core] === STEEL)) {
       solid = true;
-      for (const i of cells) if (i >= 0 && (this.map[i] === BRICK || (b.strong && this.map[i] === STEEL))) {
+      for (const i of cells) if (i >= 0 && (this.map[i] === BRICK || (b.pierce && this.map[i] === STEEL))) {
         this.map[i] = EMPTY; this.mapDirty = true;
       }
     }
     if (solid) return true;
-    if (this.baseAlive && overlap(b.x, b.y, BS, BS, BASE.x, BASE.y, BASE.w, BASE.h)) {
+    if (this.baseAlive && overlap(b.x, b.y, S, S, BASE.x, BASE.y, BASE.w, BASE.h)) {
       this.baseAlive = false; this.state = 'over'; this.boom(BASE.x + 16, BASE.y + 16, true);
       return true;
     }
     for (const t of this.tanks) {
-      if (t === b.owner || !overlap(b.x, b.y, BS, BS, t.x, t.y, SIZE, SIZE)) continue;
+      if (t === b.owner || !overlap(b.x, b.y, S, S, t.x, t.y, SIZE, SIZE)) continue;
       if (b.p < 0 && t.p < 0) continue;                              // враги друг друга не бьют
       if (this.mode !== 'duel' && b.p >= 0 && t.p >= 0) return true; // свои не ранят своих
       if (t.shield > 0) return true;
-      if (t.p < 0 && --t.hp > 0) return true;
+      if (!b.pierce) {                                              // бронебойный убивает сразу
+        if (t.boost === 'armor') return true;                        // броня держит обычные пули
+        if (--t.hp > 0) return true;
+      }
       this.killTank(t, b.p);
       return true;
     }
@@ -243,6 +305,7 @@ class Room {
 
     for (const t of [...this.tanks]) {
       t.cd -= DT; t.shield = Math.max(0, t.shield - DT);
+      if (t.boost && (t.boostT -= DT) <= 0) t.boost = null;
       if (t.p >= 0) {
         const p = this.players[t.p];
         if (p.dir >= 0) this.move(t, p.dir, t.speed * DT);
@@ -265,10 +328,10 @@ class Room {
       for (let s = 0; s < 3; s++) {           // мелкими шагами, чтобы не пролетать стены
         b.x += DIRS[b.d][0] * b.v * DT / 3;
         b.y += DIRS[b.d][1] * b.v * DT / 3;
-        const other = this.bullets.find(o => o !== b && (o.p >= 0) !== (b.p >= 0) && overlap(b.x, b.y, BS, BS, o.x, o.y, BS, BS));
+        const other = this.bullets.find(o => o !== b && (o.p >= 0) !== (b.p >= 0) && overlap(b.x, b.y, b.size, b.size, o.x, o.y, o.size, o.size));
         if (other) this.bullets = this.bullets.filter(o => o !== other);
         if (other || this.hit(b)) {
-          this.boom(b.x + BS / 2, b.y + BS / 2, false);
+          this.boom(b.x + b.size / 2, b.y + b.size / 2, false);
           this.bullets = this.bullets.filter(o => o !== b);
           break;
         }
@@ -276,20 +339,8 @@ class Room {
       if (this.state !== 'play') return;
     }
 
+    this.updateBonuses();
     if (this.mode === 'duel') return;
-
-    if (this.bonus) {
-      this.bonus.ttl -= DT;
-      const t = this.tanks.find(t => t.p >= 0 && overlap(t.x, t.y, SIZE, SIZE, this.bonus.x, this.bonus.y, 32, 32));
-      if (t) {
-        const p = this.players[t.p];
-        if (this.bonus.type === 'shield') t.shield = 10;
-        else if (this.bonus.type === 'power') p.power = Math.min(3, p.power + 1);
-        else p.lives++;
-        p.score += 500;
-        this.bonus = null;
-      } else if (this.bonus.ttl <= 0) this.bonus = null;
-    }
 
     const alive = this.tanks.filter(t => t.p < 0).length;
     this.spawnTimer -= DT;
@@ -306,9 +357,10 @@ class Room {
       aw: this.players.map(p => !!p?.away),
       pl: this.players.map(p => p ? [p.lives ?? 3, p.score ?? 0] : null),
       left: this.enemiesLeft || 0, base: !!this.baseAlive,
-      tk: this.tanks.map(t => [Math.round(t.x), Math.round(t.y), t.d, t.p, t.kind || 0, t.shield > 0 ? 1 : 0, t.carrier ? 1 : 0, t.hp || 1]),
-      bl: this.bullets.map(b => [Math.round(b.x), Math.round(b.y)]),
-      bn: this.bonus ? [this.bonus.x, this.bonus.y, this.bonus.type] : null,
+      tk: this.tanks.map(t => [Math.round(t.x), Math.round(t.y), t.d, t.p, t.kind || 0, t.shield > 0 ? 1 : 0, t.carrier ? 1 : 0, t.hp, t.boost || 0, Math.ceil(t.boostT || 0)]),
+      bl: this.bullets.map(b => [Math.round(b.x), Math.round(b.y), b.size]),
+      fort: Math.ceil(this.fort || 0),
+      bn: this.bonuses.map(b => [b.x, b.y, b.type]),
       fx: this.fx,
     };
     if (full || this.mapDirty) s.map = this.map.join('');
@@ -354,7 +406,7 @@ wss.on('connection', ws => {
     leave();
     room = r; slot = i;
     const old = r.players[i];
-    const p = old || { token: null, lives: 3, score: 0, power: 0, respawn: 0 };
+    const p = old || { token: null, lives: 3, score: 0, respawn: 0 };
     if (!p.token || p.token !== token) p.token = crypto.randomUUID(); // новое место или освобождённое
     if (old?.ws && old.ws !== ws) old.ws.close();
     Object.assign(p, { ws, away: false, dir: -1, fire: false, tap: false });
@@ -369,20 +421,20 @@ wss.on('connection', ws => {
     try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== 'object') return;
     if (m.t === 'create') {
-      if (rooms.size >= 500) return send({ t: 'error', msg: 'Сервер занят, попробуйте позже' });
+      if (rooms.size >= 500) return send({ t: 'error', msg: 'Сервер зайнятий, спробуйте пізніше' });
       const r = new Room(newCode(), m.mode);
       rooms.set(r.code, r);
       sit(r, 0);
     } else if (m.t === 'join') {
       const r = rooms.get(String(m.code || '').toUpperCase());
-      if (!r) return send({ t: 'error', msg: 'Комната не найдена' });
+      if (!r) return send({ t: 'error', msg: 'Кімнату не знайдено' });
       // вернуться можно по своему токену, новому игроку нужен секрет из приглашения
       let i = r.players.findIndex(p => p?.token && p.token === m.token);
       if (i < 0) {
-        if (m.key !== r.key) return send({ t: 'error', msg: 'Приглашение недействительно' });
-        if (r.mode === 'solo') return send({ t: 'error', msg: 'Это одиночная игра' });
+        if (m.key !== r.key) return send({ t: 'error', msg: 'Запрошення недійсне' });
+        if (r.mode === 'solo') return send({ t: 'error', msg: 'Це гра для одного' });
         i = r.players.findIndex(p => !p || !p.token);
-        if (i < 0) return send({ t: 'error', msg: 'В комнате уже двое' });
+        if (i < 0) return send({ t: 'error', msg: 'У кімнаті вже двоє' });
       }
       sit(r, i, m.token);
     } else if (room) {
@@ -428,4 +480,4 @@ setInterval(() => wss.clients.forEach(ws => {
   ws.alive = false; ws.ping();
 }), 10000);
 
-server.listen(process.env.PORT || 3000, () => console.log('Стальной дозор на порту', server.address().port));
+server.listen(process.env.PORT || 3000, () => console.log('Сталевий дозор на порту', server.address().port));
