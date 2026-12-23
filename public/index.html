@@ -43,13 +43,16 @@ canvas{width:100%;height:100%;display:block;image-rendering:pixelated;background
 #inv[hidden]{display:none}
 #bots{position:absolute;right:6px;bottom:44px;padding:6px 10px;font-size:12px;opacity:.85}
 #bots[hidden]{display:none}
+#exit{padding:6px 10px;line-height:1}
+#spectate{position:absolute;right:6px;bottom:6px;padding:6px 10px;font-size:12px;opacity:.65}
+#spectate[hidden]{display:none}
 #boost{position:absolute;left:6px;top:6px;display:none;align-items:center;gap:6px;padding:4px 8px 4px 4px;background:rgba(5,8,14,.75);border-radius:8px;font-size:12px;pointer-events:none}
 #boost canvas{width:24px;height:24px;background:none}
 #boost i{display:block;height:3px;background:#ffb224;margin-top:2px}
-#pad{grid-area:pad;align-self:center;justify-self:center;position:relative;width:min(46vw,190px);aspect-ratio:1;border-radius:50%;background:#1b2130;touch-action:none}
-#pad i{position:absolute;width:34%;height:34%;display:flex;align-items:center;justify-content:center;background:#2b3447;border-radius:10px;font-style:normal;font-size:22px;pointer-events:none}
-#pad i.on{background:#ffb224;color:#1a1200}
-#pad i:nth-child(1){left:33%;top:2%}#pad i:nth-child(2){right:2%;top:33%}#pad i:nth-child(3){left:33%;bottom:2%}#pad i:nth-child(4){left:2%;top:33%}
+#pad{grid-area:pad;align-self:stretch;justify-self:stretch;position:relative;min-height:0;touch-action:none}
+#joy{position:absolute;left:50%;top:50%;width:150px;height:150px;margin:-75px 0 0 -75px;border-radius:50%;background:rgba(43,52,71,.55);border:2px solid #3a4560;pointer-events:none}
+#knob{position:absolute;left:45px;top:45px;width:60px;height:60px;border-radius:50%;background:#56627f;border:2px solid #8b97b5}
+#pad.on #knob{background:#ffb224;border-color:#ffd27a}
 #fire{grid-area:fire;align-self:stretch;justify-self:stretch;min-height:0;display:flex;align-items:center;justify-content:center;padding:0;border-radius:0;background:none;touch-action:none}
 #fire span{display:flex;align-items:center;justify-content:center;width:min(44vw,180px);aspect-ratio:1;border-radius:50%;background:rgba(229,72,77,.38);border:2px solid rgba(255,120,124,.65);color:rgba(255,255,255,.8);font-size:18px;pointer-events:none}
 #fire.on span{background:rgba(229,72,77,.75)}
@@ -57,7 +60,7 @@ canvas{width:100%;height:100%;display:block;image-rendering:pixelated;background
   #game{grid-template:"pad hud fire" auto "pad screen fire" 1fr / 1fr auto 1fr}
   #screen{width:min(84vh,56vw);width:min(84dvh,56vw)}
   #watchbar{grid-row:1/-1;grid-column:3;width:min(22vw,200px)}
-  #pad{width:min(22vw,190px)}#fire span{width:min(21vw,180px)}
+  #fire span{width:min(21vw,180px)}
 }
 </style>
 </head>
@@ -84,15 +87,16 @@ canvas{width:100%;height:100%;display:block;image-rendering:pixelated;background
 </div>
 
 <div id="game">
-  <div id="hud"><span id="p1"></span><span id="mid"></span><span id="p2"></span></div>
+  <div id="hud"><button id="exit" class="alt" aria-label="Меню">☰</button><span id="p1"></span><span id="mid"></span><span id="p2"></span></div>
   <div id="screen">
     <canvas id="cv" width="416" height="416"></canvas>
     <div id="boost"><canvas id="bicon" width="24" height="24"></canvas><div><span id="bname"></span><i id="bbar"></i></div></div>
     <button id="bots" class="alt" hidden></button>
     <button id="inv" class="alt" hidden>Покликати друзів</button>
+    <button id="spectate" class="alt" hidden>Спостерігати</button>
     <div id="overlay"><b id="title"></b><div id="sub"></div><button id="act"></button></div>
   </div>
-  <div id="pad"><i>▲</i><i>▶</i><i>▼</i><i>◀</i></div>
+  <div id="pad" aria-label="Джойстик"><div id="joy"><div id="knob"></div></div></div>
   <button id="fire"><span>ВОГОНЬ</span></button>
   <div id="watchbar">
     <button id="follow" class="alt">Інший танк ▶</button>
@@ -204,7 +208,13 @@ $('lobby').onclick = () => { store.set('nick', nickValue()); $('nick').blur(); c
 $('watch').onclick = () => connect({ t: 'watch' });
 $('follow').onclick = () => ws.send(JSON.stringify({ t: 'follow' }));
 $('play').onclick = () => ws.send(JSON.stringify({ ...joinLobby(), v: PROTO }));
-$('leave').onclick = () => { code = null; ws.close(); showMenu(); };
+function exit() {
+  // из своей комнаты вернуться по меню нельзя, поэтому переспрашиваем
+  if (!watching && code !== 'MAIN' && !confirm('Вийти з гри?')) return;
+  release(); code = null; ws.close(); showMenu();
+}
+$('leave').onclick = $('exit').onclick = exit;
+$('spectate').onclick = () => { release(); ws.send(JSON.stringify({ t: 'watch' })); };
 function joinInvited() {
   store.set('nick', nickValue()); $('nick').blur();
   connect({ t: 'join', code: invited, token: store.get('tok:' + invited), key: hash.get('k'), name: nickValue(), color });
@@ -267,6 +277,7 @@ function boostHud() {
 
 function hud() {
   boostHud();
+  $('spectate').hidden = !(code === 'MAIN' && !watching);
   $('inv').hidden = $('bots').hidden = !(S.mode === 'arena' && you === 0 && code !== 'MAIN');
   const botsText = S.bots ? 'Боти: є' : 'Боти: немає';
   if ($('bots').textContent !== botsText) $('bots').textContent = botsText;
@@ -407,21 +418,39 @@ function send() {
 }
 function setDir(d) {
   dir = d;
-  [...$('pad').children].forEach((el, i) => el.classList.toggle('on', i === d));
+  $('pad').classList.toggle('on', d >= 0);
   send();
 }
 function setFire(f) { fire = f; $('fire').classList.toggle('on', f); send(); }
 
-let padId = null;
-function padMove(e) {
+// Джойстик: центр там, куда лёг палец. Если палец уходит дальше края, центр тянется за ним,
+// поэтому для разворота хватает короткого движения назад.
+const REACH = 40, DEAD = 10;
+let padId = null, ox = 0, oy = 0;
+function joy(x, y) {             // положение круга внутри левой зоны
   const r = $('pad').getBoundingClientRect();
-  const x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2;
-  if (Math.hypot(x, y) < r.width * 0.08) return setDir(-1);
-  setDir(Math.abs(x) > Math.abs(y) ? (x > 0 ? 1 : 3) : (y > 0 ? 2 : 0));
+  $('joy').style.left = x === undefined ? '' : x - r.left + 'px';
+  $('joy').style.top = y === undefined ? '' : y - r.top + 'px';
 }
-$('pad').onpointerdown = e => { padId = e.pointerId; $('pad').setPointerCapture(padId); padMove(e); };
+function padMove(e) {
+  let dx = e.clientX - ox, dy = e.clientY - oy;
+  const len = Math.hypot(dx, dy);
+  if (len > REACH) {
+    ox += dx * (1 - REACH / len); oy += dy * (1 - REACH / len);
+    dx *= REACH / len; dy *= REACH / len;
+    joy(ox, oy);
+  }
+  $('knob').style.transform = `translate(${dx}px,${dy}px)`;
+  if (Math.hypot(dx, dy) < DEAD) return setDir(-1);
+  // танк ездит по четырём сторонам; у диагонали держим прежнее направление, чтобы он не дёргался
+  const ax = Math.abs(dx), ay = Math.abs(dy);
+  const sideways = dir < 0 ? ax > ay : dir & 1 ? ax * 1.3 > ay : ax > ay * 1.3;
+  setDir(sideways ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0));
+}
+$('pad').onpointerdown = e => { padId = e.pointerId; $('pad').setPointerCapture(padId); ox = e.clientX; oy = e.clientY; joy(ox, oy); padMove(e); };
 $('pad').onpointermove = e => { if (e.pointerId === padId) padMove(e); };
-$('pad').onpointerup = $('pad').onpointercancel = $('pad').onlostpointercapture = e => { if (e.pointerId === padId) { padId = null; setDir(-1); } };
+function padEnd() { padId = null; joy(); $('knob').style.transform = ''; setDir(-1); }
+$('pad').onpointerup = $('pad').onpointercancel = $('pad').onlostpointercapture = e => { if (e.pointerId === padId) padEnd(); };
 $('fire').onpointerdown = e => { $('fire').setPointerCapture(e.pointerId); setFire(true); };
 $('fire').onpointerup = $('fire').onpointercancel = $('fire').onlostpointercapture = () => setFire(false);
 
@@ -436,7 +465,7 @@ addEventListener('keyup', e => {
   if (e.code in KEYS) { const i = held.indexOf(KEYS[e.code]); if (i >= 0) held.splice(i, 1); setDir(held.length ? held[held.length - 1] : -1); }
   if (e.code === 'Space') setFire(false);
 });
-function release() { held.length = 0; setDir(-1); setFire(false); }
+function release() { held.length = 0; padEnd(); setFire(false); }
 addEventListener('blur', release);
 function away(v) { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'away', v })); }
 document.addEventListener('visibilitychange', () => { if (document.hidden) release(); away(document.hidden); });
