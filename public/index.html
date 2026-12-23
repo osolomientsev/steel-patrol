@@ -19,7 +19,7 @@ button.alt{background:#2b3447;color:#eef1f7}
 #level{display:flex;gap:8px;width:min(320px,100%)}
 #menu #level button{flex:1;width:auto;background:#2a3346;color:#eef1f7;padding:10px}
 #menu #level button.on{background:#3ddc97;color:#06281a}
-#levelTip{margin:-4px 0 4px}
+#levelTip{margin:-4px 0 4px;min-height:3.6em}
 #menu h1{font-size:32px;letter-spacing:2px;text-align:center;color:#ffb224}
 #menu button{width:min(320px,100%)}
 #err{color:#ff7a6b;min-height:1.2em;text-align:center}
@@ -128,7 +128,7 @@ function setLevel(v) {
   hard = v;
   try { localStorage.setItem('hard', v ? '1' : '0'); } catch {}
   for (const b of $('level').children) { const on = (b.dataset.hard === '1') === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
-  $('levelTip').textContent = v ? 'Буст не лагодить танк' : 'Кожен буст лагодить танк';
+  $('levelTip').textContent = v ? 'Буст не лагодить танк і з’являється рідше, вороги швидші й стріляють частіше, за них подвійні очки' : 'Кожен буст лагодить танк';
 }
 for (const b of $('level').children) b.onclick = () => setLevel(b.dataset.hard === '1');
 setLevel(hard);

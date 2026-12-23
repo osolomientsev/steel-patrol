@@ -87,7 +87,7 @@ const overlap = (ax, ay, aw, ah, bx, by, bw, bh) => ax < bx + bw && ax + aw > bx
 
 class Room {
   constructor(code, mode, hard) {
-    this.hard = hard === true;   // складний рівень: буст не чинить танк
+    this.hard = hard === true;   // складний: буст не чинить танк, бусти рідші, вороги сильніші
     this.code = code;
     this.key = crypto.randomBytes(16).toString('hex'); // секрет из ссылки-приглашения
     this.mode = mode === 'duel' || mode === 'solo' ? mode : 'coop';
@@ -144,7 +144,7 @@ class Room {
     this.enemiesLeft--;
     const kind = n % 6 === 5 ? 2 : n % 4 === 2 ? 1 : 0;   // 0 обычный, 1 быстрый, 2 тяжёлый
     this.tanks.push({ p: -1, kind, hp: kind === 2 ? 3 : 2, x: x + 2, y: y + 2, d: 2, shield: 0, cd: 1,
-      speed: [52, 88, 40][kind], turn: 1, carrier: n % 4 === 3 });
+      speed: [52, 88, 40][kind] * (this.hard ? 1.25 : 1), turn: 1, carrier: n % 4 === 3 });
   }
 
   blocked(t, x, y) {
@@ -180,7 +180,7 @@ class Room {
     const boost = t.boost;
     const max = boost === 'double' ? 4 : boost === 'rapid' ? 3 : 1;
     if (t.cd > 0 || this.bullets.filter(b => b.owner === t).length >= max) return;
-    t.cd = t.p < 0 ? 1.2 : boost === 'rapid' ? 0.12 : 0.35;
+    t.cd = t.p < 0 ? (this.hard ? 0.8 : 1.2) : boost === 'rapid' ? 0.12 : 0.35;
     const [dx, dy] = DIRS[t.d];
     const size = boost === 'pierce' ? 12 : BS;
     for (const side of boost === 'double' ? [-7, 7] : [0]) {
@@ -204,7 +204,7 @@ class Room {
         else { this.state = 'over'; this.winner = 1 - t.p; }
       } else if (--p.lives > 0) p.respawn = 1.5;
     } else {
-      if (byPlayer >= 0) this.players[byPlayer].score += [100, 200, 300][t.kind];
+      if (byPlayer >= 0) this.players[byPlayer].score += [100, 200, 300][t.kind] * (this.hard ? 2 : 1);
       if (t.carrier) this.dropBonus();
     }
   }
@@ -241,7 +241,7 @@ class Room {
 
   updateBonuses() {
     if (this.fort > 0 && (this.fort -= DT) <= 0) this.endFort();
-    if ((this.bonusTimer -= DT) <= 0) { this.dropBonus(); this.bonusTimer = 8; }
+    if ((this.bonusTimer -= DT) <= 0) { this.dropBonus(); this.bonusTimer = this.hard ? 14 : 8; }
     for (const b of [...this.bonuses]) {
       b.ttl -= DT;
       const t = this.tanks.find(t => t.p >= 0 && overlap(t.x, t.y, SIZE, SIZE, b.x, b.y, 32, 32));
@@ -322,7 +322,7 @@ class Room {
           const d = r < 0.35 ? 2 : r < 0.55 ? (t.x < BASE.x ? 1 : 3) : Math.floor(Math.random() * 4);
           this.move(t, d, 0);
         }
-        if (Math.random() < 0.025) this.shoot(t);
+        if (Math.random() < (this.hard ? 0.05 : 0.025)) this.shoot(t);
       }
     }
 
@@ -346,7 +346,7 @@ class Room {
 
     const alive = this.tanks.filter(t => t.p < 0).length;
     this.spawnTimer -= DT;
-    if (this.enemiesLeft > 0 && alive < 4 && this.spawnTimer <= 0) { this.spawnEnemy(); this.spawnTimer = 2; }
+    if (this.enemiesLeft > 0 && alive < (this.hard ? 5 : 4) && this.spawnTimer <= 0) { this.spawnEnemy(); this.spawnTimer = 2; }
 
     if (this.players.every(p => !p || p.lives <= 0)) this.state = 'over';
     else if (this.enemiesLeft === 0 && !this.tanks.some(t => t.p < 0)) this.state = 'clear';
