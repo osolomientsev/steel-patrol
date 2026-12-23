@@ -87,6 +87,7 @@ canvas{width:100%;height:100%;display:block;image-rendering:pixelated;background
 const $ = id => document.getElementById(id);
 const ctx = $('cv').getContext('2d');
 const T = 16;
+const PROTO = 2;   // версия обмена с сервером
 const COLORS = ['#ffb224', '#3ddc97', '#4fa8ff', '#ff6bd5', '#ff7a45', '#b58cff', '#e8e05a', '#5ce1e6', '#ff5c6c', '#9be15d', '#f2f2f2', '#c58b5c'];
 const ENEMY = ['#b9c2d6', '#ff6b8a', '#a78bfa'];
 let ws, code = null, token = null, key = null, you = 0, S = null, map = '', booms = [], dir = -1, fire = false, sent = '';
@@ -101,10 +102,11 @@ let ping = 0;
 setInterval(() => { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'ping', at: performance.now() })); }, 2000);
 function connect(first) {
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
-  ws.onopen = () => { ws.send(JSON.stringify(first)); sent = ''; if (document.hidden) away(true); };
+  ws.onopen = () => { ws.send(JSON.stringify({ ...first, v: PROTO })); sent = ''; if (document.hidden) away(true); };
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
-    if (m.t === 'error') { code = null; showMenu(m.msg); }
+    if (m.t === 'error' && m.reload && !store.get('reloaded:' + PROTO)) { store.set('reloaded:' + PROTO, '1'); location.reload(); }
+    else if (m.t === 'error') { code = null; showMenu(m.msg); }
     else if (m.t === 'joined') {
       code = m.code; you = m.you; token = m.token;
       key = m.key;

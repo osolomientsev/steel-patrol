@@ -8,6 +8,7 @@ const { WebSocketServer } = require('ws');
 const N = 26, T = 16, W = N * T;          // поле 26x26 плиток по 16 px
 const SIZE = 28, BS = 6;                  // танк и пуля
 const DT = 1 / 30;
+const PROTO = 2;                 // версия обмена; менять вместе с PROTO в index.html
 const EMPTY = 0, BRICK = 1, STEEL = 2, WATER = 3, BUSH = 4;
 const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]]; // вверх, вправо, вниз, влево
 const BASE = { x: 12 * T, y: 24 * T, w: 32, h: 32 };
@@ -366,6 +367,8 @@ class Room {
   // карту целиком шлём только при входе и новом уровне, дальше лишь изменившиеся клетки
   diffMap() {
     this.delta = null; this.sendAll = false;
+    // раз в 5 секунд всё же шлём карту целиком: если телефон разошёлся с сервером, он догонит
+    if (this.seq % 150 === 0) { this.sendAll = true; this.sentMap = this.map.slice(); return; }
     if (!this.mapDirty) return;
     if (this.sentMap?.length !== this.map.length) this.sendAll = true;
     else {
@@ -629,6 +632,8 @@ wss.on('connection', ws => {
     let m;
     try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== 'object') return;
+    // открытая со старых пор страница не понимает новых сообщений: просим обновить
+    if ((m.t === 'create' || m.t === 'join') && m.v !== PROTO) return send({ t: 'error', msg: 'Гру оновлено. Оновіть сторінку', reload: true });
     if (m.t === 'create') {
       if (rooms.size >= 500) return send({ t: 'error', msg: 'Сервер зайнятий, спробуйте пізніше' });
       const r = m.mode === 'arena' ? new Arena(newCode(), m.mode, m.hard) : new Room(newCode(), m.mode, m.hard);
