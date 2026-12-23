@@ -86,7 +86,8 @@ function buildMap(level, duel) {
 
 const overlap = (ax, ay, aw, ah, bx, by, bw, bh) => ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
 
-const SLIDE = 14;             // на сколько пикселей танк сам подруливает в проход
+const LANE = 32;               // шаг колеи
+const LATE = 12;               // на сколько пикселей можно опоздать с поворотом
 const COLOR_COUNT = 12;   // столько же цветов в палитре у клиента
 
 class Room {
@@ -185,33 +186,45 @@ class Room {
       && !overlap(t.x, t.y, SIZE, SIZE, o.x, o.y, SIZE, SIZE)); // уже слипшиеся могут разъехаться
   }
 
+  // Танки ездят по колеям шириной в блок (32 пикселя) и поворачивают только на их пересечениях,
+  // поэтому не могут встать «наполовину». Возвращает true, если танк сдвинулся.
   move(t, d, dist) {
-    if (d !== t.d) {
-      // при повороте притягиваемся к сетке, чтобы легко заезжать в проходы
-      if ((d & 1) !== (t.d & 1)) {
-        const axis = d & 1 ? 'y' : 'x';
-        const snapped = Math.round((t[axis] - 2) / 8) * 8 + 2;
-        const nx = axis === 'x' ? snapped : t.x, ny = axis === 'y' ? snapped : t.y;
-        if (!this.blocked(t, nx, ny)) { t.x = nx; t.y = ny; }
-      }
-      t.d = d;
+    const axis = d & 1 ? 'x' : 'y', cross = d & 1 ? 'y' : 'x';
+    const off = (((t[cross] - 2) % LANE) + LANE) % LANE;
+    let moved = false;
+    if (off > 0.001 && off < LANE - 0.001) {
+      // ещё не на пересечении: доезжаем до него. Чуть проскочили нужный поворот — сдаём назад
+      const low = t[cross] - off, high = low + LANE;
+      const forward = t.d === (cross === 'x' ? 1 : 2);                 // ехал в сторону high
+      const behind = forward ? low : high, ahead = forward ? high : low;
+      const free = v => !this.blocked(t, cross === 'x' ? v : t.x, cross === 'y' ? v : t.y);
+      const opens = v => {                                             // можно ли оттуда свернуть куда просят
+        const x = cross === 'x' ? v : t.x, y = cross === 'y' ? v : t.y;
+        return free(v) && !this.blocked(t, x + DIRS[d][0] * 3, y + DIRS[d][1] * 3);
+      };
+      let order = Math.abs(t[cross] - behind) <= LATE ? [behind, ahead] : [ahead, behind];
+      const goal = order.find(opens) ?? order.find(free);
+      if (goal === undefined) return false;
+      const delta = goal - t[cross], step = Math.sign(delta) * Math.min(Math.abs(delta), dist);
+      if (!free(t[cross] + step)) return false;
+      t[cross] += step;
+      if (step) { t.d = cross === 'x' ? (step > 0 ? 1 : 3) : (step > 0 ? 2 : 0); moved = true; }
+      dist -= Math.abs(step);
+      if (Math.abs(goal - t[cross]) > 0.001) return moved;
+      t[cross] = goal;
     }
-    const nx = t.x + DIRS[d][0] * dist, ny = t.y + DIRS[d][1] * dist;
-    if (this.blocked(t, nx, ny)) return false;
-    t.x = nx; t.y = ny;
+    t.d = d;
+    const sign = DIRS[d][0] + DIRS[d][1], at = t[axis];
+    let to = at + sign * dist;
+    // упор в стену всегда на пересечении, а не в паре пикселей за ним
+    const node = sign > 0 ? Math.ceil((at - 2) / LANE) * LANE + 2 : Math.floor((at - 2) / LANE) * LANE + 2;
+    if (sign * (to - node) > 0) {
+      const next = node + sign * LANE;
+      if (this.blocked(t, axis === 'x' ? next : t.x, axis === 'y' ? next : t.y)) to = node;
+    }
+    if (to === at || this.blocked(t, axis === 'x' ? to : t.x, axis === 'y' ? to : t.y)) return moved;
+    t[axis] = to;
     return true;
-  }
-
-  // помощь в узких местах: упёрся краем в угол, а проход рядом — танк сам смещается в него
-  slide(t, d, dist) {
-    const [dx, dy] = DIRS[d], px = Math.abs(dy), py = Math.abs(dx);
-    for (let off = 1; off <= SLIDE; off++) for (const s of [-1, 1]) {
-      const x = t.x + px * s * off, y = t.y + py * s * off;
-      if (this.blocked(t, x, y) || this.blocked(t, x + dx * dist, y + dy * dist)) continue;
-      const step = Math.min(off, dist), nx = t.x + px * s * step, ny = t.y + py * s * step;
-      if (!this.blocked(t, nx, ny)) { t.x = nx; t.y = ny; }
-      return;
-    }
   }
 
   gun(t) { return { rapid: t.boost === 'rapid', double: t.boost === 'double', pierce: t.boost === 'pierce' }; }
@@ -354,17 +367,16 @@ class Room {
       if (t.boost && (t.boostT -= DT) <= 0) t.boost = null;
       if (t.p >= 0) {
         const p = this.players[t.p];
-        if (p.dir >= 0 && !this.move(t, p.dir, t.speed * DT) && !p.bot) this.slide(t, p.dir, t.speed * DT);
+        if (p.dir >= 0) this.move(t, p.dir, t.speed * DT);
         // нажатие во время перезарядки не теряется: выстрел будет, как только пушка готова
         if ((p.fire || p.tap) && this.shoot(t)) p.tap = false;
       } else {
         t.turn -= DT;
-        const ok = this.move(t, t.d, t.speed * DT);
+        const ok = this.move(t, t.want ?? t.d, t.speed * DT);
         if (!ok || t.turn <= 0) {
           t.turn = 0.5 + Math.random() * 2;
           const r = Math.random();
-          const d = r < 0.35 ? 2 : r < 0.55 ? (t.x < BASE.x ? 1 : 3) : Math.floor(Math.random() * 4);
-          this.move(t, d, 0);
+          t.want = r < 0.35 ? 2 : r < 0.55 ? (t.x < BASE.x ? 1 : 3) : Math.floor(Math.random() * 4);
         }
         if (Math.random() < (this.hard ? 0.05 : 0.025)) this.shoot(t);
       }
@@ -480,10 +492,14 @@ const LOBBY_NAMES = ['Taras', 'Оля', 'maks_k', 'Shadow', 'Борщ', 'Kotyk',
   'n1kita', 'Бодя', 'Lis', 'Козак', 'Misha', 'Zhenya', 'Чіпс', 'Rooster', 'Юрко', 'deadeye', 'Мурчик', 'Pasha', 'Nazar', 'Вжух', 'Kira', 'Yarik'];
 const rand = (a, b) => a + Math.random() * (b - a);
 
-// кратчайший путь по клеткам: танк занимает 2x2, кирпич можно прострелить (дороже), сталь и вода — стены
+// кратчайший путь по пересечениям колей: кирпич можно прострелить (дороже), сталь и вода — стены.
+// from и to заданы в плитках, путь возвращается тоже в плитках
 function findPath(map, n, from, to) {
-  const side = n - 1, cost = new Array(side * side).fill(Infinity), prev = new Int32Array(side * side).fill(-1);
-  const price = (x, y) => {
+  const side = n / 2, cost = new Array(side * side).fill(Infinity), prev = new Int32Array(side * side).fill(-1);
+  from = from.map(v => Math.min(side - 1, Math.round(v / 2)));
+  to = to.map(v => Math.min(side - 1, Math.round(v / 2)));
+  const price = (bx, by) => {
+    const x = bx * 2, y = by * 2;
     let c = 1;
     for (const v of [map[y * n + x], map[y * n + x + 1], map[(y + 1) * n + x], map[(y + 1) * n + x + 1]]) {
       if (v === STEEL || v === WATER) return Infinity;
@@ -507,7 +523,7 @@ function findPath(map, n, from, to) {
     }
   }
   const path = [];
-  for (let i = best; i !== start && i >= 0; i = prev[i]) path.push([i % side, Math.floor(i / side)]);
+  for (let i = best; i !== start && i >= 0; i = prev[i]) path.push([i % side * 2, Math.floor(i / side) * 2]);
   return path.reverse();
 }
 
