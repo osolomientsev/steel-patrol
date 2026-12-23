@@ -44,6 +44,7 @@ canvas{width:100%;height:100%;display:block;image-rendering:pixelated;background
 #bots{position:absolute;right:6px;bottom:44px;padding:6px 10px;font-size:12px;opacity:.85}
 #bots[hidden]{display:none}
 #exit{padding:6px 10px;line-height:1}
+#hud span{white-space:nowrap}
 #spectate{position:absolute;right:6px;bottom:6px;padding:6px 10px;font-size:12px;opacity:.65}
 #spectate[hidden]{display:none}
 #boost{position:absolute;left:6px;top:6px;display:none;align-items:center;gap:6px;padding:4px 8px 4px 4px;background:rgba(5,8,14,.75);border-radius:8px;font-size:12px;pointer-events:none}
@@ -300,13 +301,15 @@ function hud() {
 }
 
 // ---- арена ----
+const kd = p => { const r = S.top.find(r => r[0] === p); return r ? '⚔' + r[2] + ' ☠' + r[3] : ''; };   // убийства и гибели
 const nick = i => i === you ? 'Ви' : S.nm[i] || 'Гравець ' + (i + 1);
 function arenaHud() {
   $('overlay').style.display = S.dead ? 'flex' : 'none';
   if (S.dead) overlay('Танк підбито', 'Зараз повернетесь у бій');
   const mine = S.top.find(r => r[0] === you), lead = S.top[0];
-  $('p1').style.color = watching ? '' : colorOf(you); $('p1').textContent = watching ? 'Глядач' : 'Ви ' + (mine ? mine[1] : 0);
-  $('mid').textContent = 'арена · ' + S.top.length + ' грав.' + (ping ? ' · ' + ping + 'мс' : '');
+  $('p1').style.color = watching ? '' : colorOf(you); $('p1').textContent = watching ? (S.watch >= 0 ? nick(S.watch) + ' ' + kd(S.watch) : 'Глядач') : 'Ви ' + kd(you);
+  if (watching && S.watch >= 0) $('p1').style.color = colorOf(S.watch);
+  $('mid').textContent = S.top.length + ' грав.' + (ping ? ' · ' + ping + 'мс' : '');
   $('p2').style.color = lead ? colorOf(lead[0]) : ''; $('p2').textContent = lead ? '1: ' + nick(lead[0]) + ' ' + lead[1] : '';
 }
 function crownIcon(c, x, y, k) {
@@ -335,7 +338,7 @@ function arenaOverlay(now, cx, cy) {
     if (p === (watching ? S.watch : you)) rect('#fff', px - r / 2 - 2, py - r / 2 - 2, r + 4, r + 4);
     rect(colorOf(p), px - r / 2, py - r / 2, r, r);
   }
-  S.top.slice(0, 3).forEach(([p, score], n) => label((n + 1) + '. ' + nick(p) + ' ' + score, 10, 366 + n * 18, colorOf(p)));
+  S.top.slice(0, 3).forEach(([p, score], n) => label((n + 1) + '. ' + nick(p) + ' ' + score + '  ' + kd(p), 10, 366 + n * 18, colorOf(p)));
   // охота: объявление и стрелка на цель, если она за экраном
   const who = S.boss >= 0 ? S.boss : S.mark;
   if (who < 0) return;

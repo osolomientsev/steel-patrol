@@ -617,9 +617,10 @@ class Arena extends Room {
     const hunted = t.p === this.mark || t.p === this.boss;
     if (t.p === this.boss) this.dethrone();
     if (t.p === this.mark) this.mark = -1;
-    if (victim) { victim.respawn = 2; victim.streak = 0; }
+    if (victim) { victim.respawn = 2; victim.streak = 0; victim.deaths = (victim.deaths || 0) + 1; }
     if (killer && by !== t.p) {
       killer.score += 100;
+      killer.kills = (killer.kills || 0) + 1;
       const k = this.tanks.find(o => o.p === by);
       if (k) {                                  // посмертная пуля серию не растит
         killer.streak = (killer.streak || 0) + 1;
@@ -801,7 +802,7 @@ class Arena extends Room {
       bn: this.bonuses.filter(b => near(b.x, b.y)).map(b => [b.x, b.y, b.type]),
       fx: this.fx.filter(f => near(f[0], f[1])),
       mm: this.tanks.map(t => [Math.round(t.x), Math.round(t.y), t.p, flag(t)]),
-      top: this.players.map((p, i) => p?.ws || p?.bot ? [i, p.score || 0] : null).filter(Boolean).sort((a, b) => b[1] - a[1]),
+      top: this.players.map((p, i) => p?.ws || p?.bot ? [i, p.score || 0, p.kills || 0, p.deaths || 0] : null).filter(Boolean).sort((a, b) => b[1] - a[1]),
       nm: this.players.map(p => p?.name || ''),
       cl: this.colors(), watch: watcher ? i : undefined, watchers: this.watchers.size, mark: this.mark,
       bots: this.open ? undefined : this.botsOn, boss: this.boss, bossT: Math.ceil(this.bossT), fort: 0,
