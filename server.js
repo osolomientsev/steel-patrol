@@ -86,8 +86,8 @@ function buildMap(level, duel) {
 
 const overlap = (ax, ay, aw, ah, bx, by, bw, bh) => ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
 
-const LANE = 32;               // шаг колеи
-const LATE = 12;               // на сколько пикселей можно опоздать с поворотом
+const LANE = 32;               // шаг колеи на телефонах (и у ботов): целый блок
+const FINE = 16;               // на компьютере с клавиатурой: полблока, как в оригинале
 const COLOR_COUNT = 12;   // столько же цветов в палитре у клиента
 
 class Room {
@@ -190,11 +190,13 @@ class Room {
   // поэтому не могут встать «наполовину». Возвращает true, если танк сдвинулся.
   move(t, d, dist) {
     const axis = d & 1 ? 'x' : 'y', cross = d & 1 ? 'y' : 'x';
-    const off = (((t[cross] - 2) % LANE) + LANE) % LANE;
+    const lane = this.players[t.p]?.desktop ? FINE : LANE;
+    const late = lane * 3 / 8;                 // на сколько пикселей можно опоздать с поворотом
+    const off = (((t[cross] - 2) % lane) + lane) % lane;
     let moved = false;
-    if (off > 0.001 && off < LANE - 0.001) {
+    if (off > 0.001 && off < lane - 0.001) {
       // ещё не на пересечении: доезжаем до него. Чуть проскочили нужный поворот — сдаём назад
-      const low = t[cross] - off, high = low + LANE;
+      const low = t[cross] - off, high = low + lane;
       const forward = t.d === (cross === 'x' ? 1 : 2);                 // ехал в сторону high
       const behind = forward ? low : high, ahead = forward ? high : low;
       const free = v => !this.blocked(t, cross === 'x' ? v : t.x, cross === 'y' ? v : t.y);
@@ -202,7 +204,7 @@ class Room {
         const x = cross === 'x' ? v : t.x, y = cross === 'y' ? v : t.y;
         return free(v) && !this.blocked(t, x + DIRS[d][0] * 3, y + DIRS[d][1] * 3);
       };
-      let order = Math.abs(t[cross] - behind) <= LATE ? [behind, ahead] : [ahead, behind];
+      let order = Math.abs(t[cross] - behind) <= late ? [behind, ahead] : [ahead, behind];
       const goal = order.find(opens) ?? order.find(free);
       if (goal === undefined) return false;
       const delta = goal - t[cross], step = Math.sign(delta) * Math.min(Math.abs(delta), dist);
@@ -217,9 +219,9 @@ class Room {
     const sign = DIRS[d][0] + DIRS[d][1], at = t[axis];
     let to = at + sign * dist;
     // упор в стену всегда на пересечении, а не в паре пикселей за ним
-    const node = sign > 0 ? Math.ceil((at - 2) / LANE) * LANE + 2 : Math.floor((at - 2) / LANE) * LANE + 2;
+    const node = sign > 0 ? Math.ceil((at - 2) / lane) * lane + 2 : Math.floor((at - 2) / lane) * lane + 2;
     if (sign * (to - node) > 0) {
-      const next = node + sign * LANE;
+      const next = node + sign * lane;
       if (this.blocked(t, axis === 'x' ? next : t.x, axis === 'y' ? next : t.y)) to = node;
     }
     if (to === at || this.blocked(t, axis === 'x' ? to : t.x, axis === 'y' ? to : t.y)) return moved;
@@ -844,7 +846,7 @@ wss.on('connection', ws => {
     const p = room?.players[slot];
     if (p && p.ws === ws) { p.ws = null; p.dir = -1; p.fire = false; p.left = Date.now(); }
   };
-  const sit = (r, i, token, name, color) => {
+  const sit = (r, i, token, name, color, desktop) => {
     leave();
     room = r; slot = i;
     if (r.players[i]?.bot) r.removePlayer(i);       // человек занимает место бота
@@ -856,6 +858,7 @@ wss.on('connection', ws => {
     r.players[i] = p;
     if (r.setName && (name || !p.name)) r.setName(i, name);
     r.setColor(i, color);
+    p.desktop = desktop === true;
     send({ t: 'joined', code: r.code, you: i, token: p.token, key: i === 0 && !r.open ? r.key : null });
     if (r.state === 'wait' && r.ready()) r.start(0);
     send(r.snapshot(true, i));
@@ -871,7 +874,7 @@ wss.on('connection', ws => {
       if (rooms.size >= 500) return send({ t: 'error', msg: 'Сервер зайнятий, спробуйте пізніше' });
       const r = m.mode === 'arena' ? new Arena(newCode(), m.mode, m.hard) : new Room(newCode(), m.mode, m.hard);
       rooms.set(r.code, r);
-      sit(r, 0, null, m.name, m.color);
+      sit(r, 0, null, m.name, m.color, m.desktop);
     } else if (m.t === 'join') {
       const r = rooms.get(String(m.code || '').toUpperCase());
       if (!r) return send({ t: 'error', msg: 'Кімнату не знайдено' });
@@ -884,7 +887,7 @@ wss.on('connection', ws => {
         if (i < 0) i = r.players.findIndex(p => !p.token);
         if (i < 0) return send({ t: 'error', msg: r.mode === 'arena' ? 'Арена заповнена' : 'У кімнаті вже двоє' });
       }
-      sit(r, i, m.token, m.name, m.color);
+      sit(r, i, m.token, m.name, m.color, m.desktop);
     } else if (m.t === 'ping') {
       send({ t: 'pong', at: m.at });
     } else if (m.t === 'watch') {          // смотреть общую арену, не участвуя
