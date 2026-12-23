@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Стальной дозор</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:#12161f;color:#eef1f7;font-family:ui-monospace,Menlo,Consolas,monospace}
+button,input{font:inherit;color:inherit}
+button{border:0;border-radius:8px;background:#ffb224;color:#1a1200;font-weight:700;padding:14px 18px;cursor:pointer}
+button.alt{background:#2b3447;color:#eef1f7}
+#menu{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;overflow:auto}
+#menu h1{font-size:32px;letter-spacing:2px;text-align:center;color:#ffb224}
+#menu button{width:min(320px,100%)}
+#err{color:#ff7a6b;min-height:1.2em;text-align:center}
+#game{display:none;position:fixed;inset:0;touch-action:none;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  grid-template:"hud hud" auto "screen screen" auto "pad fire" 1fr / 1fr 1fr}
+#hud{grid-area:hud;display:flex;justify-content:space-between;align-items:center;padding:8px 10px;font-size:13px;gap:8px}
+#screen{grid-area:screen;position:relative;justify-self:center;width:min(100vw,60vh);aspect-ratio:1}
+canvas{width:100%;height:100%;display:block;image-rendering:pixelated;background:#000}
+#overlay{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(5,8,14,.82);text-align:center;padding:16px}
+#overlay b{font-size:22px}
+#pad{grid-area:pad;align-self:center;justify-self:center;position:relative;width:min(46vw,190px);aspect-ratio:1;border-radius:50%;background:#1b2130;touch-action:none}
+#pad i{position:absolute;width:34%;height:34%;display:flex;align-items:center;justify-content:center;background:#2b3447;border-radius:10px;font-style:normal;font-size:22px;pointer-events:none}
+#pad i.on{background:#ffb224;color:#1a1200}
+#pad i:nth-child(1){left:33%;top:2%}#pad i:nth-child(2){right:2%;top:33%}#pad i:nth-child(3){left:33%;bottom:2%}#pad i:nth-child(4){left:2%;top:33%}
+#fire{grid-area:fire;align-self:center;justify-self:center;width:min(32vw,130px);aspect-ratio:1;border-radius:50%;background:#e5484d;color:#fff;font-size:18px;touch-action:none}
+#fire.on{filter:brightness(1.35)}
+@media (orientation:landscape){
+  #game{grid-template:"pad hud fire" auto "pad screen fire" 1fr / 1fr auto 1fr}
+  #screen{width:min(84vh,56vw)}
+  #pad{width:min(22vw,190px)}#fire{width:min(16vw,130px)}
+}
+</style>
+</head>
+<body>
+<div id="menu">
+  <h1>СТАЛЬНОЙ<br>ДОЗОР</h1>
+  <p>Танковый бой на двоих</p>
+  <button id="coop">Вместе защищать базу</button>
+  <button id="duel" class="alt">Дуэль: друг против друга</button>
+  <p style="margin-top:12px;text-align:center">Друг входит только по вашей ссылке-приглашению</p>
+  <div id="err"></div>
+</div>
+
+<div id="game">
+  <div id="hud"><span id="p1"></span><span id="mid"></span><span id="p2"></span></div>
+  <div id="screen">
+    <canvas id="cv" width="416" height="416"></canvas>
+    <div id="overlay"><b id="title"></b><div id="sub"></div><button id="act"></button></div>
+  </div>
+  <div id="pad"><i>▲</i><i>▶</i><i>▼</i><i>◀</i></div>
+  <button id="fire">ОГОНЬ</button>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const ctx = $('cv').getContext('2d');
+const T = 16;
+const COLORS = ['#ffb224', '#3ddc97'];
+const ENEMY = ['#b9c2d6', '#ff6b8a', '#a78bfa'];
+let ws, code = null, token = null, key = null, you = 0, S = null, map = '', booms = [], dir = -1, fire = false, sent = '';
+
+const store = {
+  get(k){ try { return localStorage.getItem(k) } catch { return null } },
+  set(k,v){ try { localStorage.setItem(k,v) } catch {} }
+};
+
+function connect(first) {
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
+  ws.onopen = () => { ws.send(JSON.stringify(first)); sent = ''; if (document.hidden) away(true); };
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.t === 'error') { code = null; showMenu(m.msg); }
+    else if (m.t === 'joined') {
+      code = m.code; you = m.you; token = m.token;
+      key = m.key;
+      store.set('tok:' + code, token);
+      // секрет убираем из адресной строки, чтобы не утёк на скриншоте
+      history.replaceState(null, '', location.pathname + '#room=' + code);
+      $('menu').style.display = 'none'; $('game').style.display = 'grid';
+    } else if (m.t === 'key') { key = m.key; invite(); }
+    else if (m.t === 's') {
+      S = m;
+      if (m.map) map = m.map;
+      for (const [x, y, big] of m.fx) { booms.push({ x, y, big, age: 0 }); big ? beep(160, 30, 0.35, 'sawtooth', 0.09) : beep(300, 90, 0.07); }
+      if (m.bl.length > shells) beep(880, 220, 0.09);
+      shells = m.bl.length;
+      hud();
+    }
+  };
+  const sock = ws;
+  ws.onclose = () => {
+    if (sock !== ws) return;
+    if (code) { overlay('Связь потеряна', 'Переподключаюсь…'); setTimeout(() => connect({ t: 'join', code, token, key }), 1500); }
+  };
+}
+
+function showMenu(msg) {
+  $('menu').style.display = 'flex'; $('game').style.display = 'none';
+  $('err').textContent = msg || '';
+  history.replaceState(null, '', location.pathname);
+}
+$('coop').onclick = () => connect({ t: 'create', mode: 'coop' });
+$('duel').onclick = () => connect({ t: 'create', mode: 'duel' });
+const hash = new URLSearchParams(location.hash.slice(1));
+const invited = hash.get('room');
+if (invited) connect({ t: 'join', code: invited, token: store.get('tok:' + invited), key: hash.get('k') });
+
+function overlay(title, sub, btn, fn) {
+  $('overlay').style.display = 'flex';
+  if ($('title').textContent !== title) $('title').textContent = title;
+  if ($('sub').textContent !== sub) $('sub').textContent = sub;
+  $('act').style.display = btn ? '' : 'none';
+  if (btn) { $('act').textContent = btn; $('act').onclick = fn; }
+}
+const next = () => ws.send(JSON.stringify({ t: 'next' }));
+
+async function invite() {
+  const url = location.origin + location.pathname + '#room=' + code + '&k=' + key;
+  try {
+    if (navigator.share) await navigator.share({ title: 'Стальной дозор', text: 'Заходи играть', url });
+    else { await navigator.clipboard.writeText(url); $('act').textContent = 'Ссылка скопирована'; setTimeout(() => $('act').textContent = 'Позвать друга', 1500); }
+  } catch {}
+}
+
+function hud() {
+  const duel = S.mode === 'duel';
+  [0, 1].forEach(i => {
+    const el = $('p' + (i + 1)), p = S.pl[i];
+    el.style.color = COLORS[i];
+    el.textContent = !p ? '—' : (i === you ? 'Вы ' : 'Друг ') + (duel ? p[1] : '♥' + Math.max(0, p[0]) + ' ' + p[1]);
+  });
+  $('mid').textContent = duel ? 'до 5' : 'ур.' + S.lv + ' враги ' + S.left + '';
+
+  if (S.st === 'wait') overlay('Комната ' + code, you === 0 ? 'Отправьте другу ссылку' : 'Ждём хозяина комнаты', you === 0 ? 'Позвать друга' : '', invite);
+  else if (S.st === 'play' && !S.on.every(Boolean)) overlay('Пауза', 'Ждём, когда друг вернётся', you === 0 ? 'Новое приглашение' : '', () => ws.send(JSON.stringify({ t: 'reinvite' })));
+  else if (S.st === 'play' && S.aw.some(Boolean)) overlay('Пауза', S.aw[you] ? '' : 'Друг отвлёкся, ждём');
+  else if (S.st === 'clear') overlay('Уровень пройден!', '', 'Дальше', next);
+  else if (S.st === 'over') overlay(duel ? (S.win === you ? 'Победа!' : 'Поражение') : 'Игра окончена', duel ? '' : (S.base ? 'Танки закончились' : 'База разрушена'), 'Ещё раз', next);
+  else $('overlay').style.display = 'none';
+}
+
+// ---- свои 8-битные звуки ----
+let ac = null, shells = 0;
+addEventListener('pointerdown', unlock); addEventListener('keydown', unlock);
+function unlock() { try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch {} }
+function beep(from, to, len, type = 'square', vol = 0.05) {
+  if (!ac || ac.state !== 'running') return;
+  const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
+  o.type = type; o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(to, t + len);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + len);
+}
+
+// ---- управление ----
+function send() {
+  const s = JSON.stringify({ t: 'in', d: dir, f: fire });
+  if (s !== sent && ws?.readyState === 1) { ws.send(s); sent = s; }
+}
+function setDir(d) {
+  dir = d;
+  [...$('pad').children].forEach((el, i) => el.classList.toggle('on', i === d));
+  send();
+}
+function setFire(f) { fire = f; $('fire').classList.toggle('on', f); send(); }
+
+let padId = null;
+function padMove(e) {
+  const r = $('pad').getBoundingClientRect();
+  const x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2;
+  if (Math.hypot(x, y) < r.width * 0.08) return setDir(-1);
+  setDir(Math.abs(x) > Math.abs(y) ? (x > 0 ? 1 : 3) : (y > 0 ? 2 : 0));
+}
+$('pad').onpointerdown = e => { padId = e.pointerId; $('pad').setPointerCapture(padId); padMove(e); };
+$('pad').onpointermove = e => { if (e.pointerId === padId) padMove(e); };
+$('pad').onpointerup = $('pad').onpointercancel = $('pad').onlostpointercapture = e => { if (e.pointerId === padId) { padId = null; setDir(-1); } };
+$('fire').onpointerdown = e => { $('fire').setPointerCapture(e.pointerId); setFire(true); };
+$('fire').onpointerup = $('fire').onpointercancel = $('fire').onlostpointercapture = () => setFire(false);
+
+const KEYS = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3, KeyW: 0, KeyD: 1, KeyS: 2, KeyA: 3 };
+const held = [];
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.code in KEYS) { e.preventDefault(); const d = KEYS[e.code]; if (!held.includes(d)) held.push(d); setDir(d); }
+  if (e.code === 'Space') { e.preventDefault(); setFire(true); }
+});
+addEventListener('keyup', e => {
+  if (e.code in KEYS) { const i = held.indexOf(KEYS[e.code]); if (i >= 0) held.splice(i, 1); setDir(held.length ? held[held.length - 1] : -1); }
+  if (e.code === 'Space') setFire(false);
+});
+function release() { held.length = 0; setDir(-1); setFire(false); }
+addEventListener('blur', release);
+function away(v) { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'away', v })); }
+document.addEventListener('visibilitychange', () => { if (document.hidden) release(); away(document.hidden); });
+document.addEventListener('contextmenu', e => e.preventDefault());
+
+// ---- рисование (своя пиксельная графика) ----
+const rect = (c, x, y, w, h) => { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); };
+
+function tile(v, x, y, now) {
+  if (v === '1') { rect('#8f3f2b', x, y, T, T); for (let r = 0; r < 4; r++) { rect('#d0704a', x + (r % 2 ? 0 : 4), y + r * 4, 7, 3); rect('#d0704a', x + (r % 2 ? 8 : 12), y + r * 4, r % 2 ? 7 : 4, 3); } }
+  else if (v === '2') { rect('#5d6b82', x, y, T, T); rect('#aab6cc', x + 2, y + 2, 12, 12); rect('#e3e9f5', x + 4, y + 4, 6, 6); }
+  else if (v === '3') { rect('#1d4e89', x, y, T, T); const s = Math.floor(now / 400) % 2 * 4; rect('#4f9bd9', x + 2 + s, y + 4, 6, 2); rect('#4f9bd9', x + 8 - s, y + 11, 6, 2); }
+  else if (v === '4') { for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) rect((i + j) % 2 ? '#2f7d4a' : '#49a35f', x + i * 4, y + j * 4, 4, 4); }
+}
+
+function tank([x, y, d, p, kind, shield, carrier, hp], now) {
+  let color = p >= 0 ? COLORS[p] : ENEMY[kind];
+  if (carrier && Math.floor(now / 200) % 2) color = '#ff3b30';
+  ctx.save(); ctx.translate(x + 14, y + 14); ctx.rotate(d * Math.PI / 2);
+  const step = Math.floor((x + y) / 4) % 2;
+  for (const sx of [-14, 8]) { rect('#3a4152', sx, -13, 6, 26); for (let i = 0; i < 6; i++) rect('#12161f', sx, -13 + i * 4 + step * 2, 6, 2); }
+  rect(color, -8, -9, 16, 20);
+  rect('rgba(0,0,0,.3)', -5, -4, 10, 11);
+  rect(color, -3, -2, 6, 7);
+  rect('#eef1f7', -2, -15, 4, 13);
+  if (p < 0 && kind === 2) for (let i = 0; i < hp; i++) rect('#fff', -7 + i * 5, 8, 3, 3);
+  ctx.restore();
+  if (p === you) rect('#fff', x + 12, y + 29, 4, 3);
+  if (shield) { ctx.strokeStyle = Math.floor(now / 120) % 2 ? '#7de2ff' : '#fff'; ctx.lineWidth = 2; ctx.strokeRect(x - 2, y - 2, 32, 32); }
+}
+
+let last = 0;
+function draw(now) {
+  requestAnimationFrame(draw);
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (!S) return;
+  rect('#000', 0, 0, 416, 416);
+  for (let i = 0; i < map.length; i++) if (map[i] !== '0' && map[i] !== '4') tile(map[i], (i % 26) * T, Math.floor(i / 26) * T, now);
+  if (S.mode === 'coop') {
+    const bx = 192, by = 384;
+    if (S.base) { rect('#5d6b82', bx + 4, by + 22, 24, 8); rect('#aab6cc', bx + 8, by + 16, 16, 6); rect('#eef1f7', bx + 15, by + 2, 2, 14); rect('#e5484d', bx + 17, by + 3, 11, 8); }
+    else { rect('#3a4152', bx + 4, by + 22, 24, 8); rect('#6b7280', bx + 8, by + 18, 6, 4); rect('#6b7280', bx + 19, by + 16, 7, 6); }
+  }
+  S.tk.forEach(t => tank(t, now));
+  S.bl.forEach(([x, y]) => rect('#fff6c2', x, y, 6, 6));
+  for (let i = 0; i < map.length; i++) if (map[i] === '4') tile('4', (i % 26) * T, Math.floor(i / 26) * T, now);
+  if (S.bn) {
+    const [x, y, type] = S.bn;
+    if (Math.floor(now / 250) % 3) {
+      rect('#eef1f7', x + 2, y + 2, 28, 28); rect('#12161f', x + 4, y + 4, 24, 24);
+      ctx.fillStyle = '#ffb224'; ctx.font = 'bold 20px monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText({ shield: '◆', power: '★', life: '♥' }[type], x + 16, y + 17);
+    }
+  }
+  booms = booms.filter(b => (b.age += dt) < 0.3);
+  for (const b of booms) {
+    const r = (b.big ? 26 : 9) * (0.3 + b.age / 0.3);
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; rect(i % 2 ? '#ffb224' : '#fff6c2', b.x + Math.cos(a) * r - 2, b.y + Math.sin(a) * r - 2, 5, 5); }
+  }
+}
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>
