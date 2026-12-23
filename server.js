@@ -206,9 +206,9 @@ class Room {
 
   shoot(t) {
     const g = this.gun(t);
-    const max = g.double ? 4 : g.rapid ? 3 : 1;
-    if (t.cd > 0 || this.bullets.filter(b => b.owner === t).length >= max) return;
-    t.cd = t.p < 0 ? (this.hard ? 0.8 : 1.2) : g.rapid ? 0.12 : 0.35;
+    // танки игроков стреляют в ровном ритме; у врагов по-прежнему один снаряд в полёте
+    if (t.cd > 0 || (t.p < 0 && this.bullets.some(b => b.owner === t))) return false;
+    t.cd = t.p < 0 ? (this.hard ? 0.8 : 1.2) : g.rapid ? 0.18 : 0.35;
     const [dx, dy] = DIRS[t.d];
     const size = g.pierce ? 12 : BS;
     for (const side of g.double ? [-7, 7] : [0]) {
@@ -216,6 +216,7 @@ class Room {
         x: t.x + SIZE / 2 - size / 2 + dx * SIZE / 2 + Math.abs(dy) * side,
         y: t.y + SIZE / 2 - size / 2 + dy * SIZE / 2 + Math.abs(dx) * side });
     }
+    return true;
   }
 
   boom(x, y, big) { this.fx.push([Math.round(x), Math.round(y), big ? 1 : 0]); }
@@ -332,7 +333,7 @@ class Room {
     if (!this.ready()) return; // пауза, пока не все в игре
 
     this.players.forEach((p, i) => {
-      if (p?.respawn > 0 && (p.respawn -= DT) <= 0) this.spawnPlayer(i);
+      if (p?.respawn > 0 && (p.respawn -= DT) <= 0) { p.tap = false; this.spawnPlayer(i); }
     });
 
     for (const t of [...this.tanks]) {
@@ -341,8 +342,8 @@ class Room {
       if (t.p >= 0) {
         const p = this.players[t.p];
         if (p.dir >= 0) this.move(t, p.dir, t.speed * DT);
-        if (p.fire || p.tap) this.shoot(t);
-        p.tap = false;
+        // нажатие во время перезарядки не теряется: выстрел будет, как только пушка готова
+        if ((p.fire || p.tap) && this.shoot(t)) p.tap = false;
       } else {
         t.turn -= DT;
         const ok = this.move(t, t.d, t.speed * DT);
