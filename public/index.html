@@ -42,12 +42,13 @@ canvas{width:100%;height:100%;display:block;image-rendering:pixelated;background
 #pad i{position:absolute;width:34%;height:34%;display:flex;align-items:center;justify-content:center;background:#2b3447;border-radius:10px;font-style:normal;font-size:22px;pointer-events:none}
 #pad i.on{background:#ffb224;color:#1a1200}
 #pad i:nth-child(1){left:33%;top:2%}#pad i:nth-child(2){right:2%;top:33%}#pad i:nth-child(3){left:33%;bottom:2%}#pad i:nth-child(4){left:2%;top:33%}
-#fire{grid-area:fire;align-self:center;justify-self:center;width:min(32vw,130px);aspect-ratio:1;border-radius:50%;background:#e5484d;color:#fff;font-size:18px;touch-action:none}
-#fire.on{filter:brightness(1.35)}
+#fire{grid-area:fire;align-self:stretch;justify-self:stretch;min-height:0;display:flex;align-items:center;justify-content:center;padding:0;border-radius:0;background:none;touch-action:none}
+#fire span{display:flex;align-items:center;justify-content:center;width:min(44vw,180px);aspect-ratio:1;border-radius:50%;background:rgba(229,72,77,.38);border:2px solid rgba(255,120,124,.65);color:rgba(255,255,255,.8);font-size:18px;pointer-events:none}
+#fire.on span{background:rgba(229,72,77,.75)}
 @media (orientation:landscape){
   #game{grid-template:"pad hud fire" auto "pad screen fire" 1fr / 1fr auto 1fr}
   #screen{width:min(84vh,56vw);width:min(84dvh,56vw)}
-  #pad{width:min(22vw,190px)}#fire{width:min(16vw,130px)}
+  #pad{width:min(22vw,190px)}#fire span{width:min(21vw,180px)}
 }
 </style>
 </head>
@@ -79,7 +80,7 @@ canvas{width:100%;height:100%;display:block;image-rendering:pixelated;background
     <div id="overlay"><b id="title"></b><div id="sub"></div><button id="act"></button></div>
   </div>
   <div id="pad"><i>▲</i><i>▶</i><i>▼</i><i>◀</i></div>
-  <button id="fire">ВОГОНЬ</button>
+  <button id="fire"><span>ВОГОНЬ</span></button>
 </div>
 
 <script>
@@ -115,9 +116,12 @@ function connect(first) {
     else if (m.t === 'pong') ping = Math.round(performance.now() - m.at);
     else if (m.t === 's') {
       if (m.n % 3 === 0) ws.send(JSON.stringify({ t: 'ack', n: m.n }));
+      const before = S;
       S = m;
       if (flipped()) flip(m);
       if (m.map) map = m.map;
+      else if (m.md) patchMap(m.md);
+      track(before, m);
       for (const [x, y, big] of m.fx) { booms.push({ x, y, big, age: 0 }); big ? beep(160, 30, 0.35, 'sawtooth', 0.09) : beep(300, 90, 0.07); }
       if (m.bl.length > shells) beep(880, 220, 0.09);
       shells = m.bl.length;
@@ -256,8 +260,8 @@ function label(text, x, y, color, align = 'left', size = 12) {
   ctx.fillRect(left - 4, y - size / 2 - 3, w + 8, size + 6);
   ctx.fillStyle = color; ctx.fillText(text, x, y);
 }
-function arenaOverlay(now) {
-  const [cx, cy] = S.cam, size = Math.sqrt(map.length) * T;
+function arenaOverlay(now, cx, cy) {
+  const size = Math.sqrt(map.length) * T;
   // мини-карта
   const M = 84, mx = 416 - M - 6, my = 6, k = M / size;
   rect('rgba(5,8,14,.75)', mx, my, M, M);
@@ -324,6 +328,29 @@ function flip(m) {
   for (const f of m.fx) turn(f, 0);
   if (m.map) m.map = [...m.map].reverse().join('');
 }
+// изменившиеся клетки карты
+function patchMap(cells) {
+  const a = [...map];
+  for (const [i, v] of cells) a[flipped() ? a.length - 1 - i : i] = v;
+  map = a.join('');
+}
+// Плавность: сервер шлёт 30 кадров в секунду, экран рисует чаще. Между кадрами продолжаем
+// движение с той же скоростью (не дольше полутора кадров), поэтому кнопки не запаздывают.
+function track(before, m) {
+  m.at = performance.now();
+  const frames = Math.max(1, m.n - (before?.n ?? m.n - 1) || 1);
+  const old = new Map();
+  for (const t of before?.tk || []) old.set('t' + t[11], t);
+  for (const b of before?.bl || []) old.set('b' + b[3], b);
+  const speed = (o, key) => {
+    const p = old.get(key), dx = p ? (o[0] - p[0]) / frames : 0, dy = p ? (o[1] - p[1]) / frames : 0;
+    return Math.abs(dx) > 16 || Math.abs(dy) > 16 ? [0, 0] : [dx, dy];   // скачок (возрождение) не продлеваем
+  };
+  m.tv = m.tk.map(t => speed(t, 't' + t[11]));
+  m.bv = m.bl.map(b => speed(b, 'b' + b[3]));
+}
+function ahead(list, v, k) { return list.map((o, i) => { const c = o.slice(); c[0] += v[i][0] * k; c[1] += v[i][1] * k; return c; }); }
+
 function send() {
   // серверу уходит направление в его координатах
   const s = JSON.stringify({ t: 'in', d: dir >= 0 && flipped() ? (dir + 2) % 4 : dir, f: fire });
@@ -413,7 +440,12 @@ function draw(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (!S) return;
   rect('#000', 0, 0, 416, 416);
-  const arena = S.mode === 'arena', n = Math.sqrt(map.length), [cx, cy] = arena ? S.cam : [0, 0];
+  const k = Math.max(0, Math.min(1.5, (performance.now() - (S.at || 0)) / (1000 / 30)));
+  const tk = S.tv ? ahead(S.tk, S.tv, k) : S.tk, bl = S.bv ? ahead(S.bl, S.bv, k) : S.bl;
+  const arena = S.mode === 'arena', n = Math.sqrt(map.length);
+  // камера идёт за своим танком так же плавно; после гибели стоит там, где сказал сервер
+  const own = arena && tk.find(t => t[3] === you), max = n * T - 416;
+  const [cx, cy] = own ? [own[0], own[1]].map(v => Math.max(0, Math.min(max, v + 14 - 208))) : arena ? S.cam : [0, 0];
   const seen = (x, y) => !arena || (x > cx - T && x < cx + 416 && y > cy - T && y < cy + 416);
   const tiles = bush => { for (let i = 0; i < map.length; i++) { const x = (i % n) * T, y = Math.floor(i / n) * T; if (map[i] !== '0' && (map[i] === '4') === bush && seen(x, y)) tile(map[i], x, y, now); } };
   ctx.save(); ctx.translate(-cx, -cy);
@@ -423,8 +455,8 @@ function draw(now) {
     heart(bx, by, S.base, now);
     if (S.fort > 0 && (S.fort > 5 || Math.floor(now / 200) % 2)) { ctx.strokeStyle = '#7de2ff'; ctx.lineWidth = 2; ctx.strokeRect(bx - 17, by - 17, 66, 49); }
   }
-  S.tk.forEach(t => tank(t, now));
-  S.bl.forEach(([x, y, s]) => rect(s > 6 ? '#ff6b5b' : '#fff6c2', x, y, s, s));
+  tk.forEach(t => tank(t, now));
+  bl.forEach(([x, y, s]) => rect(s > 6 ? '#ff6b5b' : '#fff6c2', x, y, s, s));
   tiles(true);
   for (const [x, y, type] of S.bn) {
     if (Math.floor(now / 250) % 4 === 0) continue;
@@ -437,9 +469,9 @@ function draw(now) {
     for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; rect(i % 2 ? '#ffb224' : '#fff6c2', b.x + Math.cos(a) * r - 2, b.y + Math.sin(a) * r - 2, 5, 5); }
   }
   // подписи рисуем после кустов, чтобы ники всегда читались
-  if (arena) for (const t of S.tk) label(S.nm[t[3]], t[0] + 14, t[1] + (t[1] - cy < 24 ? 40 : t[10] === 2 ? -30 : -11), COLORS[t[3]], 'center', 10);
+  if (arena) for (const t of tk) label(S.nm[t[3]], t[0] + 14, t[1] + (t[1] - cy < 24 ? 40 : t[10] === 2 ? -30 : -11), COLORS[t[3]], 'center', 10);
   ctx.restore();
-  if (arena) arenaOverlay(now);
+  if (arena) arenaOverlay(now, cx, cy);
 }
 requestAnimationFrame(draw);
 </script>

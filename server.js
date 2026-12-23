@@ -360,6 +360,28 @@ class Room {
     else if (this.enemiesLeft === 0 && !this.tanks.some(t => t.p < 0)) this.state = 'clear';
   }
 
+  // номер предмета, чтобы телефон узнавал его в следующем кадре и двигал плавно
+  id(o) { return o.id ||= (this.lastId = (this.lastId || 0) + 1); }
+
+  // карту целиком шлём только при входе и новом уровне, дальше лишь изменившиеся клетки
+  diffMap() {
+    this.delta = null; this.sendAll = false;
+    if (!this.mapDirty) return;
+    if (this.sentMap?.length !== this.map.length) this.sendAll = true;
+    else {
+      const d = [];
+      for (let i = 0; i < this.map.length; i++) if (this.map[i] !== this.sentMap[i]) d.push([i, this.map[i]]);
+      if (d.length > 200) this.sendAll = true; else if (d.length) this.delta = d;
+    }
+    this.sentMap = this.map.slice();
+  }
+
+  addMap(s, full) {
+    if (full || this.sendAll) s.map = this.map.join('');
+    else if (this.delta) s.md = this.delta;
+    return s;
+  }
+
   snapshot(full) {
     const s = {
       t: 's', st: this.state, mode: this.mode, hard: this.hard, lv: this.level + 1, win: this.winner,
@@ -367,20 +389,20 @@ class Room {
       aw: this.players.map(p => !!p?.away),
       pl: this.players.map(p => p ? [p.lives ?? 3, p.score ?? 0] : null),
       left: this.enemiesLeft || 0, base: !!this.baseAlive,
-      tk: this.tanks.map(t => [Math.round(t.x), Math.round(t.y), t.d, t.p, t.kind || 0, t.shield > 0 ? 1 : 0, t.carrier ? 1 : 0, t.hp, t.boost || 0, Math.ceil(t.boostT || 0)]),
-      bl: this.bullets.map(b => [Math.round(b.x), Math.round(b.y), b.size]),
+      tk: this.tanks.map(t => [Math.round(t.x), Math.round(t.y), t.d, t.p, t.kind || 0, t.shield > 0 ? 1 : 0, t.carrier ? 1 : 0, t.hp, t.boost || 0, Math.ceil(t.boostT || 0), 0, this.id(t)]),
+      bl: this.bullets.map(b => [Math.round(b.x), Math.round(b.y), b.size, this.id(b)]),
       fort: Math.ceil(this.fort || 0),
       bn: this.bonuses.map(b => [b.x, b.y, b.type]),
       fx: this.fx,
     };
-    if (full || this.mapDirty) s.map = this.map.join('');
-    return s;
+    return this.addMap(s, full);
   }
 
   // Телефон подтверждает полученные кадры. Если он отстал, новые не шлём:
   // иначе они копятся в очереди по дороге и игра всё позже отвечает на кнопки.
   broadcast() {
     const n = this.seq = (this.seq || 0) + 1;
+    this.diffMap();
     const cache = new Map();
     for (const [i, p] of this.players.entries()) {
       if (p?.ws?.readyState !== 1) continue;
@@ -544,8 +566,8 @@ class Arena extends Room {
     const flag = t => t.p === this.boss ? 2 : t.p === this.mark ? 1 : 0;
     const s = {
       t: 's', st: this.state, mode: this.mode, hard: this.hard, cam,
-      tk: this.tanks.filter(t => near(t.x, t.y)).map(t => [Math.round(t.x), Math.round(t.y), t.d, t.p, 0, t.shield > 0 ? 1 : 0, 0, t.hp, t.boost || 0, Math.ceil(t.boostT || 0), flag(t)]),
-      bl: this.bullets.filter(b => near(b.x, b.y)).map(b => [Math.round(b.x), Math.round(b.y), b.size]),
+      tk: this.tanks.filter(t => near(t.x, t.y)).map(t => [Math.round(t.x), Math.round(t.y), t.d, t.p, 0, t.shield > 0 ? 1 : 0, 0, t.hp, t.boost || 0, Math.ceil(t.boostT || 0), flag(t), this.id(t)]),
+      bl: this.bullets.filter(b => near(b.x, b.y)).map(b => [Math.round(b.x), Math.round(b.y), b.size, this.id(b)]),
       bn: this.bonuses.filter(b => near(b.x, b.y)).map(b => [b.x, b.y, b.type]),
       fx: this.fx.filter(f => near(f[0], f[1])),
       mm: this.tanks.map(t => [Math.round(t.x), Math.round(t.y), t.p, flag(t)]),
@@ -554,8 +576,7 @@ class Arena extends Room {
       mark: this.mark, boss: this.boss, bossT: Math.ceil(this.bossT), fort: 0,
       dead: !own,
     };
-    if (full || this.mapDirty) s.map = this.map.join('');
-    return s;
+    return this.addMap(s, full);
   }
 }
 
@@ -601,7 +622,7 @@ wss.on('connection', ws => {
     if (r.setName && (name || !p.name)) r.setName(i, name);
     send({ t: 'joined', code: r.code, you: i, token: p.token, key: i === 0 ? r.key : null });
     if (r.state === 'wait' && r.ready()) r.start(0);
-    send(r.snapshot(true));
+    send(r.snapshot(true, i));
   };
 
   ws.on('message', raw => {
@@ -661,7 +682,6 @@ setInterval(() => {
   frame++;
   for (const [code, r] of rooms) {
     r.step();
-    if (frame % 30 === 0) r.mapDirty = true;
     r.broadcast();
     if (r.players.some(p => p?.ws)) r.emptySince = Date.now();
     else if (Date.now() - r.emptySince > 10 * 60000) rooms.delete(code);
