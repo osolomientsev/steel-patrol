@@ -35,6 +35,8 @@ canvas{width:100%;height:100%;display:block;image-rendering:pixelated;background
 #overlay b{font-size:22px}
 #inv{position:absolute;right:6px;bottom:6px;padding:6px 10px;font-size:12px;opacity:.85}
 #inv[hidden]{display:none}
+#bots{position:absolute;right:6px;bottom:44px;padding:6px 10px;font-size:12px;opacity:.85}
+#bots[hidden]{display:none}
 #boost{position:absolute;left:6px;top:6px;display:none;align-items:center;gap:6px;padding:4px 8px 4px 4px;background:rgba(5,8,14,.75);border-radius:8px;font-size:12px;pointer-events:none}
 #boost canvas{width:24px;height:24px;background:none}
 #boost i{display:block;height:3px;background:#ffb224;margin-top:2px}
@@ -76,6 +78,7 @@ canvas{width:100%;height:100%;display:block;image-rendering:pixelated;background
   <div id="screen">
     <canvas id="cv" width="416" height="416"></canvas>
     <div id="boost"><canvas id="bicon" width="24" height="24"></canvas><div><span id="bname"></span><i id="bbar"></i></div></div>
+    <button id="bots" class="alt" hidden></button>
     <button id="inv" class="alt" hidden>Покликати друзів</button>
     <div id="overlay"><b id="title"></b><div id="sub"></div><button id="act"></button></div>
   </div>
@@ -154,6 +157,7 @@ function setLevel(v) {
 }
 for (const b of $('level').children) b.onclick = () => setLevel(b.dataset.hard === '1');
 setLevel(hard);
+$('bots').onclick = () => ws.send(JSON.stringify({ t: 'bots', on: !S.bots }));
 $('inv').onclick = () => invite($('inv'), 'Покликати друзів');
 for (const mode of ['solo', 'coop', 'duel', 'arena']) $(mode).onclick = () => connect({ t: 'create', mode, hard, name: nickValue() });
 const hash = new URLSearchParams(location.hash.slice(1));
@@ -223,7 +227,9 @@ function boostHud() {
 
 function hud() {
   boostHud();
-  $('inv').hidden = !(S.mode === 'arena' && you === 0);
+  $('inv').hidden = $('bots').hidden = !(S.mode === 'arena' && you === 0);
+  const botsText = S.bots ? 'Боти: є' : 'Боти: немає';
+  if ($('bots').textContent !== botsText) $('bots').textContent = botsText;
   if (S.mode === 'arena') return arenaHud();
   const duel = S.mode === 'duel';
   [0, 1].forEach(i => {

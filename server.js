@@ -433,6 +433,41 @@ function buildArena() {
   return m;
 }
 
+// ---- боты арены ----
+const BOT_TOTAL = 6;          // боты добирают арену до шести танков, людям уступают места
+const BOT_NAMES = ['Вовк', 'Рись', 'Лис', 'Крук', 'Їжак', 'Барс'];
+
+// кратчайший путь по клеткам: танк занимает 2x2, кирпич можно прострелить (дороже), сталь и вода — стены
+function findPath(map, n, from, to) {
+  const side = n - 1, cost = new Array(side * side).fill(Infinity), prev = new Int32Array(side * side).fill(-1);
+  const price = (x, y) => {
+    let c = 1;
+    for (const v of [map[y * n + x], map[y * n + x + 1], map[(y + 1) * n + x], map[(y + 1) * n + x + 1]]) {
+      if (v === STEEL || v === WATER) return Infinity;
+      if (v === BRICK) c = 5;
+    }
+    return c;
+  };
+  const start = from[1] * side + from[0], goal = to[1] * side + to[0];
+  const queue = [[start]]; cost[start] = 0;       // очереди по стоимости: цены маленькие целые
+  let best = start, bestH = Infinity;
+  for (let c = 0; c < queue.length; c++) for (const cur of queue[c] || []) {
+    if (cost[cur] !== c) continue;
+    const x = cur % side, y = (cur - x) / side, h = Math.abs(x - to[0]) + Math.abs(y - to[1]);
+    if (h < bestH) { bestH = h; best = cur; }
+    if (cur === goal) { c = queue.length; break; }
+    for (const [dx, dy] of DIRS) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= side || ny >= side) continue;
+      const next = ny * side + nx, total = c + price(nx, ny);
+      if (total < cost[next]) { cost[next] = total; prev[next] = cur; (queue[total] ||= []).push(next); }
+    }
+  }
+  const path = [];
+  for (let i = best; i !== start && i >= 0; i = prev[i]) path.push([i % side, Math.floor(i / side)]);
+  return path.reverse();
+}
+
 class Arena extends Room {
   constructor(code, mode, hard) {
     super(code, mode, hard);
@@ -440,6 +475,7 @@ class Arena extends Room {
     this.n = ARENA_N;
     this.maxBonus = 10;
     this.perPlayer = true;
+    this.botsOn = true;
   }
 
   start() {
@@ -541,11 +577,103 @@ class Arena extends Room {
     this.mapDirty = true;
   }
 
+  // люди занимают места ботов: всего танков держим BOT_TOTAL
+  balanceBots() {
+    const humans = this.players.filter(p => p && !p.bot).length;
+    const want = this.botsOn ? Math.max(0, BOT_TOTAL - humans) : 0;
+    let have = this.players.filter(p => p?.bot).length;
+    for (let i = this.players.length - 1; i > 0 && have > want; i--) if (this.players[i]?.bot) { this.removePlayer(i); have--; }
+    for (let i = 1; i < this.players.length && have < want; i++) if (!this.players[i]) {
+      const used = this.players.map(p => p?.name);
+      const name = BOT_NAMES.map(n => 'Бот ' + n).find(n => !used.includes(n)) || 'Бот ' + i;
+      this.players[i] = { bot: true, name, lives: 3, score: 0, respawn: 0, dir: -1, ai: { plan: 0, path: [], stuck: 0, wander: 0, react: 0, x: 0, y: 0 } };
+      have++;
+    }
+  }
+
+  removePlayer(i) {
+    this.tanks = this.tanks.filter(t => t.p !== i);
+    if (this.boss === i) { this.boss = -1; this.bossT = 0; }
+    if (this.mark === i) this.mark = -1;
+    this.players[i] = null;
+  }
+
+  // стоит ли стрелять: цель на одной линии и между нами нет стали
+  lane(t, o) {
+    const dx = o.x - t.x, dy = o.y - t.y;
+    if (Math.abs(dx) > 18 && Math.abs(dy) > 18) return -1;
+    const d = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0);
+    const dist = Math.max(Math.abs(dx), Math.abs(dy));
+    if (dist > 260) return -1;
+    for (let s = 16; s < dist; s += 8) {
+      const v = this.map[Math.floor((t.y + 14 + DIRS[d][1] * s) / T) * this.n + Math.floor((t.x + 14 + DIRS[d][0] * s) / T)];
+      if (v === STEEL) return -1;
+    }
+    return d;
+  }
+
+  think(i) {
+    const p = this.players[i], a = p.ai, t = this.tanks.find(t => t.p === i);
+    p.fire = false; p.dir = -1;
+    if (!t) return;
+    const smart = this.hard ? 1 : 0.6;      // на лёгком боты медлительнее и чаще зевают
+    const moved = Math.abs(t.x - a.x) + Math.abs(t.y - a.y) > 0.5;
+    a.stuck = moved ? 0 : a.stuck + DT; a.x = t.x; a.y = t.y;
+
+    // охота: цель или босс в приоритете, иначе ближайший танк
+    const others = this.tanks.filter(o => o !== t);
+    const dist = o => Math.abs(o.x - t.x) + Math.abs(o.y - t.y);
+    let target = others.find(o => o.p === this.boss || o.p === this.mark);
+    const near = others.slice().sort((x, y) => dist(x) - dist(y))[0];
+    if (!target || (near && dist(near) < 120)) target = near;
+
+    // уклоняемся от пули, летящей в нас
+    const danger = this.bullets.find(b => {
+      if (b.p === i) return false;
+      const dx = t.x + 14 - b.x, dy = t.y + 14 - b.y, [vx, vy] = DIRS[b.d];
+      return vx ? Math.abs(dy) < 18 && dx * vx > 0 && dx * vx < 110 : Math.abs(dx) < 18 && dy * vy > 0 && dy * vy < 110;
+    });
+    if (danger && !danger.seen?.includes(i)) {
+      (danger.seen ||= []).push(i);        // на каждую пулю реагируем один раз
+      if (Math.random() < 0.55 * smart) {
+        const sides = (danger.d & 1 ? [0, 2] : [1, 3]).filter(d => !this.blocked(t, t.x + DIRS[d][0] * 6, t.y + DIRS[d][1] * 6));
+        if (sides.length) { a.wander = 0.3; a.way = sides[Math.floor(Math.random() * sides.length)]; }
+      }
+    }
+
+    const aim = target ? this.lane(t, target) : -1;
+    a.react = aim >= 0 ? a.react + DT : 0;
+    if (aim >= 0 && a.react > (this.hard ? 0.15 : 0.45) && a.wander <= 0) {
+      if (t.d !== aim || dist(target) > 90) p.dir = aim;
+      p.fire = true;
+      return;
+    }
+    if (a.stuck > 1) { a.stuck = 0; a.wander = 0.5; a.way = Math.floor(Math.random() * 4); a.plan = 0; p.fire = true; }
+    if (a.wander > 0) { a.wander -= DT; p.dir = a.way; return; }
+
+    // куда ехать: ближний буст, иначе к цели
+    if ((a.plan -= DT) <= 0) {
+      a.plan = 0.5 + Math.random() * 0.3;
+      const boost = !t.boss && !t.boost && this.bonuses.slice().sort((x, y) => dist(x) - dist(y))[0];
+      const goal = boost && dist(boost) < 220 ? boost : target || boost;
+      const cell = o => [o.x, o.y].map(v => Math.max(0, Math.min(this.n - 2, Math.round((v - 2) / T))));
+      a.path = goal ? findPath(this.map, this.n, cell(t), cell({ x: goal.x + 2, y: goal.y + 2 })) : [];
+    }
+    while (a.path.length && Math.abs(a.path[0][0] * T + 2 - t.x) <= 2 && Math.abs(a.path[0][1] * T + 2 - t.y) <= 2) a.path.shift();
+    if (!a.path.length) return;
+    const dx = a.path[0][0] * T + 2 - t.x, dy = a.path[0][1] * T + 2 - t.y;
+    p.dir = Math.abs(dx) > 2 && (Math.abs(dx) >= Math.abs(dy) || Math.abs(dy) <= 2) ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0);
+    // кирпич на пути простреливаем
+    const ahead = [t.x + 14 + DIRS[p.dir][0] * 22, t.y + 14 + DIRS[p.dir][1] * 22];
+    if ([-10, 10].some(o => this.map[Math.floor((ahead[1] + (p.dir & 1 ? o : 0)) / T) * this.n + Math.floor((ahead[0] + (p.dir & 1 ? 0 : o)) / T)] === BRICK)) p.fire = true;
+  }
+
   step() {
     if (!this.ready()) return;
+    this.balanceBots();
     this.players.forEach((p, i) => {
       if (!p) return;
-      const here = p.ws && !p.away;
+      const here = p.bot || (p.ws && !p.away);
       if (!here) {                               // ушёл или свернул игру: танк убираем
         this.tanks = this.tanks.filter(t => t.p !== i);
         p.respawn = 0;
@@ -556,6 +684,7 @@ class Arena extends Room {
     if (this.boss >= 0 && (this.bossT -= DT) <= 0) this.dethrone();
     if ((this.repairTimer -= DT) <= 0) { this.repair(); this.repairTimer = 60; }
     this.pickMark();
+    this.players.forEach((p, i) => { if (p?.bot) this.think(i); });
     super.step();
   }
 
@@ -574,9 +703,9 @@ class Arena extends Room {
       bn: this.bonuses.filter(b => near(b.x, b.y)).map(b => [b.x, b.y, b.type]),
       fx: this.fx.filter(f => near(f[0], f[1])),
       mm: this.tanks.map(t => [Math.round(t.x), Math.round(t.y), t.p, flag(t)]),
-      top: this.players.map((p, i) => p?.ws ? [i, p.score || 0] : null).filter(Boolean).sort((a, b) => b[1] - a[1]),
+      top: this.players.map((p, i) => p?.ws || p?.bot ? [i, p.score || 0] : null).filter(Boolean).sort((a, b) => b[1] - a[1]),
       nm: this.players.map(p => p?.name || ''),
-      mark: this.mark, boss: this.boss, bossT: Math.ceil(this.bossT), fort: 0,
+      bots: this.botsOn, mark: this.mark, boss: this.boss, bossT: Math.ceil(this.bossT), fort: 0,
       dead: !own,
     };
     return this.addMap(s, full);
@@ -616,6 +745,7 @@ wss.on('connection', ws => {
   const sit = (r, i, token, name) => {
     leave();
     room = r; slot = i;
+    if (r.players[i]?.bot) r.removePlayer(i);       // человек занимает место бота
     const old = r.players[i];
     const p = old || { token: null, lives: 3, score: 0, respawn: 0 };
     if (!p.token || p.token !== token) p.token = crypto.randomUUID(); // новое место или освобождённое
@@ -656,7 +786,9 @@ wss.on('connection', ws => {
     } else if (room) {
       const p = room.players[slot];
       if (!p || p.ws !== ws) return;
-      if (m.t === 'ack') {
+      if (m.t === 'bots') {
+        if (slot === 0 && room.mode === 'arena') room.botsOn = !!m.on;
+      } else if (m.t === 'ack') {
         if (Number.isInteger(m.n)) p.ack = m.n;
       } else if (m.t === 'reinvite') {       // хозяин отзывает старое приглашение, если друг отвалился
         const friend = room.players[1];
