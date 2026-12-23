@@ -86,6 +86,7 @@ function buildMap(level, duel) {
 
 const overlap = (ax, ay, aw, ah, bx, by, bw, bh) => ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
 
+const SLIDE = 14;             // на сколько пикселей танк сам подруливает в проход
 const COLOR_COUNT = 12;   // столько же цветов в палитре у клиента
 
 class Room {
@@ -199,6 +200,18 @@ class Room {
     if (this.blocked(t, nx, ny)) return false;
     t.x = nx; t.y = ny;
     return true;
+  }
+
+  // помощь в узких местах: упёрся краем в угол, а проход рядом — танк сам смещается в него
+  slide(t, d, dist) {
+    const [dx, dy] = DIRS[d], px = Math.abs(dy), py = Math.abs(dx);
+    for (let off = 1; off <= SLIDE; off++) for (const s of [-1, 1]) {
+      const x = t.x + px * s * off, y = t.y + py * s * off;
+      if (this.blocked(t, x, y) || this.blocked(t, x + dx * dist, y + dy * dist)) continue;
+      const step = Math.min(off, dist), nx = t.x + px * s * step, ny = t.y + py * s * step;
+      if (!this.blocked(t, nx, ny)) { t.x = nx; t.y = ny; }
+      return;
+    }
   }
 
   gun(t) { return { rapid: t.boost === 'rapid', double: t.boost === 'double', pierce: t.boost === 'pierce' }; }
@@ -341,7 +354,7 @@ class Room {
       if (t.boost && (t.boostT -= DT) <= 0) t.boost = null;
       if (t.p >= 0) {
         const p = this.players[t.p];
-        if (p.dir >= 0) this.move(t, p.dir, t.speed * DT);
+        if (p.dir >= 0 && !this.move(t, p.dir, t.speed * DT) && !p.bot) this.slide(t, p.dir, t.speed * DT);
         // нажатие во время перезарядки не теряется: выстрел будет, как только пушка готова
         if ((p.fire || p.tap) && this.shoot(t)) p.tap = false;
       } else {
@@ -507,7 +520,7 @@ class Arena extends Room {
     this.perPlayer = true;
     this.botsOn = true;
     this.open = code === LOBBY;      // вход без приглашения, комната не удаляется
-    this.botTarget = 7; this.targetT = 60; this.joinT = 0;
+    this.botTarget = 7; this.targetT = 400; this.joinT = 0;
   }
 
   start() {
@@ -619,7 +632,7 @@ class Arena extends Room {
     const ai = { plan: 0, path: [], stuck: 0, wander: 0, react: 0, x: 0, y: 0, idle: 0 };
     // у каждого свой характер: кто-то метче и быстрее, кто-то чаще зевает
     if (this.open) { ai.skill = rand(0.45, 1); ai.delay = rand(0.15, 0.55); }
-    this.players[i] = { bot: true, name, color: this.freeColor(), lives: 3, score: 0, respawn: 0, dir: -1, ai, quit: rand(40, 240) };
+    this.players[i] = { bot: true, name, color: this.freeColor(), lives: 3, score: 0, respawn: 0, dir: -1, ai, quit: rand(300, 1200) };
     return true;
   }
 
@@ -634,7 +647,7 @@ class Arena extends Room {
     while (bots().length > want) this.removePlayer(spare(bots()));
     if (!this.open) { while (bots().length < want && this.addBot()) {} return; }
 
-    if ((this.targetT -= DT) <= 0) { this.targetT = rand(60, 180); this.botTarget = Math.floor(rand(5, 9)); }
+    if ((this.targetT -= DT) <= 0) { this.targetT = rand(300, 600); this.botTarget = Math.floor(rand(5, 9)); }
     for (const i of bots()) {
       const p = this.players[i];
       // «доиграл» и выходит, обычно сразу после гибели
