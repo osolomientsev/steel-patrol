@@ -86,7 +86,8 @@ function buildMap(level, duel) {
 const overlap = (ax, ay, aw, ah, bx, by, bw, bh) => ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
 
 class Room {
-  constructor(code, mode) {
+  constructor(code, mode, hard) {
+    this.hard = hard === true;   // складний рівень: буст не чинить танк
     this.code = code;
     this.key = crypto.randomBytes(16).toString('hex'); // секрет из ссылки-приглашения
     this.mode = mode === 'duel' || mode === 'solo' ? mode : 'coop';
@@ -247,9 +248,10 @@ class Room {
       if (t) {
         const p = this.players[t.p];
         if (b.type === 'life') p.lives++;
-        else {                                       // новый буст заменяет старый и чинит танк
+        else {                                       // новый буст заменяет старый; на лёгком уровне ещё и чинит танк
           if (this.fortOwner === t.p) this.endFort();
-          t.boost = b.type; t.boostT = BOOST_TIME; t.hp = HP;
+          t.boost = b.type; t.boostT = BOOST_TIME;
+          if (!this.hard) t.hp = HP;
           if (b.type === 'fort') { this.fort = BOOST_TIME; this.fortOwner = t.p; this.setBaseWall(STEEL); }
         }
         if (this.mode !== 'duel') p.score += 500;
@@ -352,7 +354,7 @@ class Room {
 
   snapshot(full) {
     const s = {
-      t: 's', st: this.state, mode: this.mode, lv: this.level + 1, win: this.winner,
+      t: 's', st: this.state, mode: this.mode, hard: this.hard, lv: this.level + 1, win: this.winner,
       on: this.players.map(p => !!(p && p.ws)),
       aw: this.players.map(p => !!p?.away),
       pl: this.players.map(p => p ? [p.lives ?? 3, p.score ?? 0] : null),
@@ -422,7 +424,7 @@ wss.on('connection', ws => {
     if (!m || typeof m !== 'object') return;
     if (m.t === 'create') {
       if (rooms.size >= 500) return send({ t: 'error', msg: 'Сервер зайнятий, спробуйте пізніше' });
-      const r = new Room(newCode(), m.mode);
+      const r = new Room(newCode(), m.mode, m.hard);
       rooms.set(r.code, r);
       sit(r, 0);
     } else if (m.t === 'join') {

@@ -14,8 +14,12 @@ html,body{position:fixed;inset:0;width:100%;height:100%;overflow:hidden;overscro
 button,input{font:inherit;color:inherit}
 button{border:0;border-radius:8px;background:#ffb224;color:#1a1200;font-weight:700;padding:14px 18px;cursor:pointer}
 button.alt{background:#2b3447;color:#eef1f7}
-#menu{position:fixed;inset:0;touch-action:pan-y;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;overflow:auto}
+#menu{position:fixed;inset:0;touch-action:pan-y;display:flex;flex-direction:column;align-items:center;justify-content:center;justify-content:safe center;gap:12px;padding:24px;overflow:auto}
 .tip{font-size:12px;opacity:.7;text-align:center;max-width:320px}
+#level{display:flex;gap:8px;width:min(320px,100%)}
+#menu #level button{flex:1;width:auto;background:#2a3346;color:#eef1f7;padding:10px}
+#menu #level button.on{background:#3ddc97;color:#06281a}
+#levelTip{margin:-4px 0 4px}
 #menu h1{font-size:32px;letter-spacing:2px;text-align:center;color:#ffb224}
 #menu button{width:min(320px,100%)}
 #err{color:#ff7a6b;min-height:1.2em;text-align:center}
@@ -47,6 +51,10 @@ canvas{width:100%;height:100%;display:block;image-rendering:pixelated;background
 <div id="menu">
   <h1>TANKS<br>2026</h1>
   <p>Танковий бій для одного або двох</p>
+  <div id="level">
+    <button type="button" data-hard="0">Легкий</button><button type="button" data-hard="1">Складний</button>
+  </div>
+  <p class="tip" id="levelTip"></p>
   <button id="solo">Грати самому</button>
   <button id="coop">Разом захищати базу</button>
   <button id="duel" class="alt">Дуель: один проти одного</button>
@@ -114,9 +122,17 @@ function showMenu(msg) {
   $('err').textContent = msg || '';
   history.replaceState(null, '', location.pathname);
 }
-$('solo').onclick = () => connect({ t: 'create', mode: 'solo' });
-$('coop').onclick = () => connect({ t: 'create', mode: 'coop' });
-$('duel').onclick = () => connect({ t: 'create', mode: 'duel' });
+let hard = false;
+try { hard = localStorage.getItem('hard') === '1'; } catch {}
+function setLevel(v) {
+  hard = v;
+  try { localStorage.setItem('hard', v ? '1' : '0'); } catch {}
+  for (const b of $('level').children) { const on = (b.dataset.hard === '1') === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
+  $('levelTip').textContent = v ? 'Буст не лагодить танк' : 'Кожен буст лагодить танк';
+}
+for (const b of $('level').children) b.onclick = () => setLevel(b.dataset.hard === '1');
+setLevel(hard);
+for (const mode of ['solo', 'coop', 'duel']) $(mode).onclick = () => connect({ t: 'create', mode, hard });
 const hash = new URLSearchParams(location.hash.slice(1));
 const invited = hash.get('room');
 if (invited) connect({ t: 'join', code: invited, token: store.get('tok:' + invited), key: hash.get('k') });
@@ -171,7 +187,7 @@ function hud() {
     el.style.color = COLORS[i];
     el.textContent = !p ? (S.mode === 'solo' ? '' : '—') : (i === you ? 'Ви ' : 'Друг ') + '♥' + Math.max(0, p[0]) + (duel ? '' : ' ' + p[1]);
   });
-  $('mid').textContent = duel ? 'дуель' : 'рів.' + S.lv + ' вороги ' + S.left + '';
+  $('mid').textContent = (duel ? 'дуель' : 'рів.' + S.lv + ' вороги ' + S.left) + (S.hard ? ' · складно' : '');
 
   if (S.st === 'wait') overlay('Кімната ' + code, you === 0 ? 'Надішліть другу посилання' : 'Чекаємо господаря кімнати', you === 0 ? 'Покликати друга' : '', invite);
   else if (S.st === 'play' && S.mode !== 'solo' && !S.on.every(Boolean)) overlay('Пауза', 'Чекаємо, коли друг повернеться', you === 0 ? 'Нове запрошення' : '', () => ws.send(JSON.stringify({ t: 'reinvite' })));
