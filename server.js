@@ -1,4 +1,4 @@
-// Стальной дозор: сервер. Вся логика игры здесь, телефоны только шлют кнопки и рисуют.
+// Tanks 2026: сервер. Вся логика игры здесь, телефоны только шлют кнопки и рисуют.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -480,4 +480,4 @@ setInterval(() => wss.clients.forEach(ws => {
   ws.alive = false; ws.ping();
 }), 10000);
 
-server.listen(process.env.PORT || 3000, () => console.log('Сталевий дозор на порту', server.address().port));
+server.listen(process.env.PORT || 3000, () => console.log('Tanks 2026 на порту', server.address().port));

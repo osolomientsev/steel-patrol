@@ -5,8 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Tanks 2026">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<title>Сталевий дозор</title>
+<title>Tanks 2026</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 html,body{position:fixed;inset:0;width:100%;height:100%;overflow:hidden;overscroll-behavior:none;touch-action:none;background:#12161f;color:#eef1f7;font-family:ui-monospace,Menlo,Consolas,monospace}
@@ -44,7 +45,7 @@ canvas{width:100%;height:100%;display:block;image-rendering:pixelated;background
 </head>
 <body>
 <div id="menu">
-  <h1>СТАЛЕВИЙ<br>ДОЗОР</h1>
+  <h1>TANKS<br>2026</h1>
   <p>Танковий бій для одного або двох</p>
   <button id="solo">Грати самому</button>
   <button id="coop">Разом захищати базу</button>
@@ -132,7 +133,7 @@ const next = () => ws.send(JSON.stringify({ t: 'next' }));
 async function invite() {
   const url = location.origin + location.pathname + '#room=' + code + '&k=' + key;
   try {
-    if (navigator.share) await navigator.share({ title: 'Сталевий дозор', text: 'Заходь грати', url });
+    if (navigator.share) await navigator.share({ title: 'Tanks 2026', text: 'Заходь грати', url });
     else { await navigator.clipboard.writeText(url); $('act').textContent = 'Посилання скопійовано'; setTimeout(() => $('act').textContent = 'Покликати друга', 1500); }
   } catch {}
 }
