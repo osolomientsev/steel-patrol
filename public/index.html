@@ -103,6 +103,7 @@ function connect(first) {
     } else if (m.t === 'key') { key = m.key; invite(); }
     else if (m.t === 's') {
       S = m;
+      if (flipped()) flip(m);
       if (m.map) map = m.map;
       for (const [x, y, big] of m.fx) { booms.push({ x, y, big, age: 0 }); big ? beep(160, 30, 0.35, 'sawtooth', 0.09) : beep(300, 90, 0.07); }
       if (m.bl.length > shells) beep(880, 220, 0.09);
@@ -225,8 +226,19 @@ $('fire').addEventListener('pointerup', fullscreen);   // для друга, к�
 $('ios').hidden = !/iPhone|iPod/.test(navigator.userAgent) || navigator.standalone === true;
 
 // ---- управление ----
+// дуэль: второй игрок стартует наверху, поэтому поле ему разворачиваем на 180°, чтобы он видел себя внизу
+const flipped = () => S?.mode === 'duel' && you === 1;
+function flip(m) {
+  const W = 26 * T, turn = (o, size) => { o[0] = W - size - o[0]; o[1] = W - size - o[1]; };
+  for (const t of m.tk) { turn(t, 28); t[2] = (t[2] + 2) % 4; }
+  for (const b of m.bl) turn(b, b[2]);
+  for (const b of m.bn) turn(b, 32);
+  for (const f of m.fx) turn(f, 0);
+  if (m.map) m.map = [...m.map].reverse().join('');
+}
 function send() {
-  const s = JSON.stringify({ t: 'in', d: dir, f: fire });
+  // серверу уходит направление в его координатах
+  const s = JSON.stringify({ t: 'in', d: dir >= 0 && flipped() ? (dir + 2) % 4 : dir, f: fire });
   if (s !== sent && ws?.readyState === 1) { ws.send(s); sent = s; }
 }
 function setDir(d) {
