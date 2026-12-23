@@ -90,7 +90,9 @@ class Room {
     this.hard = hard === true;   // складний: буст не чинить танк, бусти рідші, вороги сильніші
     this.code = code;
     this.key = crypto.randomBytes(16).toString('hex'); // секрет из ссылки-приглашения
-    this.mode = mode === 'duel' || mode === 'solo' ? mode : 'coop';
+    this.mode = ['duel', 'solo', 'arena'].includes(mode) ? mode : 'coop';
+    this.n = N;                  // сторона поля в плитках
+    this.maxBonus = 3;
     this.players = [null, null];
     this.state = 'wait';
     this.level = 0;
@@ -148,13 +150,14 @@ class Room {
   }
 
   blocked(t, x, y) {
+    const W = this.n * T;
     if (x < 0 || y < 0 || x + SIZE > W || y + SIZE > W) return true;
     for (let ty = Math.floor(y / T); ty <= Math.floor((y + SIZE - 0.01) / T); ty++)
       for (let tx = Math.floor(x / T); tx <= Math.floor((x + SIZE - 0.01) / T); tx++) {
-        const v = this.map[ty * N + tx];
+        const v = this.map[ty * this.n + tx];
         if (v === BRICK || v === STEEL || v === WATER) return true;
       }
-    if (this.mode !== 'duel' && overlap(x, y, SIZE, SIZE, BASE.x, BASE.y, BASE.w, BASE.h)) return true;
+    if ((this.mode === 'coop' || this.mode === 'solo') && overlap(x, y, SIZE, SIZE, BASE.x, BASE.y, BASE.w, BASE.h)) return true;
     return this.tanks.some(o => o !== t && overlap(x, y, SIZE, SIZE, o.x, o.y, SIZE, SIZE)
       && !overlap(t.x, t.y, SIZE, SIZE, o.x, o.y, SIZE, SIZE)); // уже слипшиеся могут разъехаться
   }
@@ -176,15 +179,18 @@ class Room {
     return true;
   }
 
+  gun(t) { return { rapid: t.boost === 'rapid', double: t.boost === 'double', pierce: t.boost === 'pierce' }; }
+  maxHp() { return HP; }
+
   shoot(t) {
-    const boost = t.boost;
-    const max = boost === 'double' ? 4 : boost === 'rapid' ? 3 : 1;
+    const g = this.gun(t);
+    const max = g.double ? 4 : g.rapid ? 3 : 1;
     if (t.cd > 0 || this.bullets.filter(b => b.owner === t).length >= max) return;
-    t.cd = t.p < 0 ? (this.hard ? 0.8 : 1.2) : boost === 'rapid' ? 0.12 : 0.35;
+    t.cd = t.p < 0 ? (this.hard ? 0.8 : 1.2) : g.rapid ? 0.12 : 0.35;
     const [dx, dy] = DIRS[t.d];
-    const size = boost === 'pierce' ? 12 : BS;
-    for (const side of boost === 'double' ? [-7, 7] : [0]) {
-      this.bullets.push({ owner: t, p: t.p, d: t.d, size, v: boost === 'rapid' ? 340 : 250, pierce: boost === 'pierce',
+    const size = g.pierce ? 12 : BS;
+    for (const side of g.double ? [-7, 7] : [0]) {
+      this.bullets.push({ owner: t, p: t.p, d: t.d, size, v: g.rapid ? 340 : 250, pierce: g.pierce,
         x: t.x + SIZE / 2 - size / 2 + dx * SIZE / 2 + Math.abs(dy) * side,
         y: t.y + SIZE / 2 - size / 2 + dy * SIZE / 2 + Math.abs(dx) * side });
     }
@@ -211,14 +217,16 @@ class Room {
 
   // бонус появляется на свободном месте, не больше трёх на карте
   dropBonus() {
-    if (this.bonuses.length >= 3) return;
+    if (this.bonuses.length >= this.maxBonus) return;
+    const N = this.n, half = N / 2;
     for (let tries = 0; tries < 60; tries++) {
-      const x = Math.floor(Math.random() * 13) * 32, y = (1 + Math.floor(Math.random() * 11)) * 32;
+      const x = Math.floor(Math.random() * half) * 32, y = (1 + Math.floor(Math.random() * (half - 2))) * 32;
       const free = [0, 1, N, N + 1].every(o => [EMPTY, BUSH].includes(this.map[y / T * N + x / T + o]));
       if (!free || this.tanks.some(t => overlap(x, y, 32, 32, t.x, t.y, SIZE, SIZE))
         || this.bonuses.some(b => Math.abs(b.x - x) + Math.abs(b.y - y) < 160)) continue;   // не кучкуются
-      const life = this.mode !== 'duel' && Math.random() < 0.1;
-      const pool = this.mode === 'duel' ? BOOSTS.filter(k => k !== 'fort') : BOOSTS;   // в дуэли базы нет
+      const coop = this.mode === 'coop' || this.mode === 'solo';
+      const life = coop && Math.random() < 0.1;
+      const pool = coop ? BOOSTS : BOOSTS.filter(k => k !== 'fort');   // базы нет в дуэли и на арене
       this.bonuses.push({ type: life ? 'life' : pool[Math.floor(Math.random() * pool.length)], x, y, ttl: 20 });
       return;
     }
@@ -244,17 +252,17 @@ class Room {
     if ((this.bonusTimer -= DT) <= 0) { this.dropBonus(); this.bonusTimer = this.hard ? 14 : 8; }
     for (const b of [...this.bonuses]) {
       b.ttl -= DT;
-      const t = this.tanks.find(t => t.p >= 0 && overlap(t.x, t.y, SIZE, SIZE, b.x, b.y, 32, 32));
+      const t = this.tanks.find(t => t.p >= 0 && !t.boss && overlap(t.x, t.y, SIZE, SIZE, b.x, b.y, 32, 32));
       if (t) {
         const p = this.players[t.p];
         if (b.type === 'life') p.lives++;
         else {                                       // новый буст заменяет старый; на лёгком уровне ещё и чинит танк
           if (this.fortOwner === t.p) this.endFort();
           t.boost = b.type; t.boostT = BOOST_TIME;
-          if (!this.hard) t.hp = HP;
+          if (!this.hard) t.hp = Math.max(t.hp, this.maxHp(t));
           if (b.type === 'fort') { this.fort = BOOST_TIME; this.fortOwner = t.p; this.setBaseWall(STEEL); }
         }
-        if (this.mode !== 'duel') p.score += 500;
+        if (this.mode === 'coop' || this.mode === 'solo') p.score += 500;
       }
       if (t || b.ttl <= 0) this.bonuses = this.bonuses.filter(o => o !== b);
     }
@@ -262,7 +270,7 @@ class Room {
 
   // true, если пуля во что-то попала
   hit(b) {
-    const S = b.size;
+    const S = b.size, N = this.n, W = N * T;
     if (b.x < 0 || b.y < 0 || b.x + S > W || b.y + S > W) return true;
     // взрыв шириной в танк, чтобы одним выстрелом пробивать проезд в половину блока
     const side = b.d & 1, cx = b.x + S / 2, cy = b.y + S / 2;
@@ -285,12 +293,12 @@ class Room {
     for (const t of this.tanks) {
       if (t === b.owner || !overlap(b.x, b.y, S, S, t.x, t.y, SIZE, SIZE)) continue;
       if (b.p < 0 && t.p < 0) continue;                              // враги друг друга не бьют
-      if (this.mode !== 'duel' && b.p >= 0 && t.p >= 0) return true; // свои не ранят своих
+      if ((this.mode === 'coop' || this.mode === 'solo') && b.p >= 0 && t.p >= 0) return true; // свои не ранят своих
       if (t.shield > 0) return true;
       if (!b.pierce) {                                              // бронебойный убивает сразу
         if (t.boost === 'armor') return true;                        // броня держит обычные пули
         if (--t.hp > 0) return true;
-      }
+      } else if (t.boss && (t.hp -= 3) > 0) return true;             // босса одним выстрелом не снять
       this.killTank(t, b.p);
       return true;
     }
@@ -342,7 +350,7 @@ class Room {
     }
 
     this.updateBonuses();
-    if (this.mode === 'duel') return;
+    if (this.mode === 'duel' || this.mode === 'arena') return;
 
     const alive = this.tanks.filter(t => t.p < 0).length;
     this.spawnTimer -= DT;
@@ -373,17 +381,181 @@ class Room {
   // иначе они копятся в очереди по дороге и игра всё позже отвечает на кнопки.
   broadcast() {
     const n = this.seq = (this.seq || 0) + 1;
-    let msg, full;
-    for (const p of this.players) {
+    const cache = new Map();
+    for (const [i, p] of this.players.entries()) {
       if (p?.ws?.readyState !== 1) continue;
       const behind = n - p.ack > 20 || p.ws.bufferedAmount > 4096;
       if (behind && n - p.last < 30) { p.lag = true; continue; }   // отставшему хватит кадра в секунду
-      const data = p.lag ? (full ||= JSON.stringify({ ...this.snapshot(true), n })) : (msg ||= JSON.stringify({ ...this.snapshot(false), n }));
-      p.ws.send(data);
+      const full = !!p.lag, id = (this.perPlayer ? i : '') + ':' + full;
+      if (!cache.has(id)) cache.set(id, JSON.stringify({ ...this.snapshot(full, i), n }));
+      p.ws.send(cache.get(id));
       p.lag = false; p.last = n;
     }
     this.mapDirty = false;
     this.fx = [];
+  }
+}
+
+// ---- арена: большое поле, каждый сам за себя ----
+const ARENA_N = 52, ARENA_MAX = 12, BOSS_TIME = 30, BOSS_HP = 8, HUNT_AT = 3, VIEW = 416;
+
+function buildArena() {
+  const m = new Array(ARENA_N * ARENA_N).fill(EMPTY);
+  [0, 1, 2, 0].forEach((level, q) => {                 // четыре обычные карты квадратом
+    const part = buildMap(level, true);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) m[(y + (q > 1) * N) * ARENA_N + x + (q % 2) * N] = part[y * N + x];
+  });
+  return m;
+}
+
+class Arena extends Room {
+  constructor(code, mode, hard) {
+    super(code, mode, hard);
+    this.players = new Array(ARENA_MAX).fill(null);
+    this.n = ARENA_N;
+    this.maxBonus = 10;
+    this.perPlayer = true;
+  }
+
+  start() {
+    this.map = buildArena();
+    this.mapDirty = true;
+    this.tanks = []; this.bullets = []; this.fx = []; this.bonuses = [];
+    this.bonusTimer = 4; this.repairTimer = 60;
+    this.fort = 0; this.fortOwner = -1; this.baseAlive = false;
+    this.mark = -1; this.boss = -1; this.bossT = 0;    // цель охоты и босс (номера игроков)
+    this.state = 'play';
+    for (let i = 0; i < 8; i++) this.dropBonus();
+  }
+
+  ready() { return this.players.some(p => p?.ws && !p.away); }
+
+  // случайное свободное место, по возможности не под носом у чужого танка
+  spawnPlayer(i) {
+    this.tanks = this.tanks.filter(t => t.p !== i);
+    const probe = { p: i, x: -99, y: -99 };
+    let best = null;
+    for (let tries = 0; tries < 300; tries++) {
+      const x = Math.floor(Math.random() * ARENA_N / 2) * 32 + 2, y = Math.floor(Math.random() * ARENA_N / 2) * 32 + 2;
+      if (this.blocked(probe, x, y)) continue;
+      best = [x, y];
+      if (this.tanks.every(t => Math.hypot(t.x - x, t.y - y) > 200)) break;
+    }
+    if (!best) return;
+    const p = this.players[i];
+    p.streak = 0; p.cam = best;
+    this.tanks.push({ p: i, x: best[0], y: best[1], d: Math.floor(Math.random() * 4), shield: 2.5, cd: 0, speed: 92, hp: HP, boost: null, boostT: 0 });
+  }
+
+  // ники на арене не повторяются
+  setName(i, raw) {
+    const clean = Array.from(String(raw || '').replace(/[\p{C}]/gu, '').trim()).slice(0, 10).join('');
+    let name = clean || 'Гравець ' + (i + 1);
+    if (this.players.some((p, j) => j !== i && p?.name === name)) name += ' ' + (i + 1);
+    this.players[i].name = name;
+  }
+
+  // серия убийств без гибели усиливает танк: 1 — прочность, 3 — скорострельность, 5 — две пули
+  streak(t) { return this.players[t.p]?.streak || 0; }
+  maxHp(t) { return t.boss ? BOSS_HP : HP + (this.streak(t) >= 1 ? 1 : 0); }
+  gun(t) {
+    const g = super.gun(t), s = this.streak(t);
+    return { rapid: g.rapid || s >= 3 || !!t.boss, double: g.double || s >= 5 || !!t.boss, pierce: g.pierce };
+  }
+
+  crown(i) {
+    const t = this.tanks.find(t => t.p === i);
+    if (!t) return;
+    this.boss = i; this.bossT = BOSS_TIME;
+    t.boss = true; t.hp = BOSS_HP; t.boost = null;
+  }
+
+  dethrone() {
+    const t = this.tanks.find(t => t.p === this.boss);
+    if (t) { t.boss = false; t.hp = Math.min(t.hp, this.maxHp(t)); }
+    this.boss = -1; this.bossT = 0;
+  }
+
+  // если босса нет, охота идёт на того, у кого самая длинная серия (не меньше HUNT_AT)
+  pickMark() {
+    if (this.boss >= 0) { this.mark = -1; return; }
+    const alive = this.tanks.map(t => t.p);
+    if (alive.includes(this.mark)) return;
+    this.mark = alive.filter(i => this.players[i].streak >= HUNT_AT)
+      .sort((a, b) => this.players[b].streak - this.players[a].streak)[0] ?? -1;
+  }
+
+  killTank(t, by) {
+    this.tanks = this.tanks.filter(o => o !== t);
+    this.boom(t.x + SIZE / 2, t.y + SIZE / 2, true);
+    const victim = this.players[t.p], killer = this.players[by];
+    const hunted = t.p === this.mark || t.p === this.boss;
+    if (t.p === this.boss) this.dethrone();
+    if (t.p === this.mark) this.mark = -1;
+    if (victim) { victim.respawn = 2; victim.streak = 0; }
+    if (killer && by !== t.p) {
+      killer.score += 100;
+      const k = this.tanks.find(o => o.p === by);
+      if (k) {                                  // посмертная пуля серию не растит
+        killer.streak = (killer.streak || 0) + 1;
+        if (killer.streak === 1) k.hp++;
+      }
+      if (hunted) { killer.score += 500; if (this.boss >= 0) this.dethrone(); this.crown(by); }
+    }
+    this.pickMark();
+  }
+
+  // разбитые стены со временем восстанавливаются, но не под танками
+  repair() {
+    const fresh = buildArena();
+    for (let i = 0; i < fresh.length; i++) {
+      if (this.map[i] === fresh[i]) continue;
+      const x = (i % ARENA_N) * T, y = Math.floor(i / ARENA_N) * T;
+      if (!this.tanks.some(t => overlap(x, y, T, T, t.x, t.y, SIZE, SIZE))) this.map[i] = fresh[i];
+    }
+    this.mapDirty = true;
+  }
+
+  step() {
+    if (!this.ready()) return;
+    this.players.forEach((p, i) => {
+      if (!p) return;
+      const here = p.ws && !p.away;
+      if (!here) {                               // ушёл или свернул игру: танк убираем
+        this.tanks = this.tanks.filter(t => t.p !== i);
+        p.respawn = 0;
+        if (this.boss === i) { this.boss = -1; this.bossT = 0; }
+        if (i > 0 && !p.ws && Date.now() - p.left > 60000) this.players[i] = null;
+      } else if (!(p.respawn > 0) && !this.tanks.some(t => t.p === i)) this.spawnPlayer(i);
+    });
+    if (this.boss >= 0 && (this.bossT -= DT) <= 0) this.dethrone();
+    if ((this.repairTimer -= DT) <= 0) { this.repair(); this.repairTimer = 60; }
+    this.pickMark();
+    super.step();
+  }
+
+  snapshot(full, i) {
+    const me = this.players[i], own = this.tanks.find(t => t.p === i);
+    if (own) me.cam = [Math.round(own.x), Math.round(own.y)];
+    const max = ARENA_N * T - VIEW;
+    const cam = (me?.cam || [0, 0]).map(v => Math.max(0, Math.min(max, v + SIZE / 2 - VIEW / 2)));
+    // шлём только то, что рядом с экраном игрока
+    const near = (x, y) => x > cam[0] - 64 && x < cam[0] + VIEW + 64 && y > cam[1] - 64 && y < cam[1] + VIEW + 64;
+    const flag = t => t.p === this.boss ? 2 : t.p === this.mark ? 1 : 0;
+    const s = {
+      t: 's', st: this.state, mode: this.mode, hard: this.hard, cam,
+      tk: this.tanks.filter(t => near(t.x, t.y)).map(t => [Math.round(t.x), Math.round(t.y), t.d, t.p, 0, t.shield > 0 ? 1 : 0, 0, t.hp, t.boost || 0, Math.ceil(t.boostT || 0), flag(t)]),
+      bl: this.bullets.filter(b => near(b.x, b.y)).map(b => [Math.round(b.x), Math.round(b.y), b.size]),
+      bn: this.bonuses.filter(b => near(b.x, b.y)).map(b => [b.x, b.y, b.type]),
+      fx: this.fx.filter(f => near(f[0], f[1])),
+      mm: this.tanks.map(t => [Math.round(t.x), Math.round(t.y), t.p, flag(t)]),
+      top: this.players.map((p, i) => p?.ws ? [i, p.score || 0] : null).filter(Boolean).sort((a, b) => b[1] - a[1]),
+      nm: this.players.map(p => p?.name || ''),
+      mark: this.mark, boss: this.boss, bossT: Math.ceil(this.bossT), fort: 0,
+      dead: !own,
+    };
+    if (full || this.mapDirty) s.map = this.map.join('');
+    return s;
   }
 }
 
@@ -403,7 +575,11 @@ const server = http.createServer((req, res) => {
   fs.createReadStream(path.join(__dirname, 'public', 'index.html')).pipe(res);
 });
 
-const wss = new WebSocketServer({ server, maxPayload: 1024 });
+const wss = new WebSocketServer({
+  server, maxPayload: 1024,
+  // сжатие: соседние кадры почти одинаковые, трафик падает примерно в 10 раз
+  perMessageDeflate: { zlibDeflateOptions: { level: 3, memLevel: 6 }, serverMaxWindowBits: 13, threshold: 128, concurrencyLimit: 10 },
+});
 wss.on('connection', ws => {
   let room = null, slot = -1;
   ws.alive = true;
@@ -413,7 +589,7 @@ wss.on('connection', ws => {
     const p = room?.players[slot];
     if (p && p.ws === ws) { p.ws = null; p.dir = -1; p.fire = false; p.left = Date.now(); }
   };
-  const sit = (r, i, token) => {
+  const sit = (r, i, token, name) => {
     leave();
     room = r; slot = i;
     const old = r.players[i];
@@ -422,6 +598,7 @@ wss.on('connection', ws => {
     if (old?.ws && old.ws !== ws) old.ws.close();
     Object.assign(p, { ws, ack: r.seq || 0, last: r.seq || 0, lag: false, away: false, dir: -1, fire: false, tap: false });
     r.players[i] = p;
+    if (r.setName && (name || !p.name)) r.setName(i, name);
     send({ t: 'joined', code: r.code, you: i, token: p.token, key: i === 0 ? r.key : null });
     if (r.state === 'wait' && r.ready()) r.start(0);
     send(r.snapshot(true));
@@ -433,9 +610,9 @@ wss.on('connection', ws => {
     if (!m || typeof m !== 'object') return;
     if (m.t === 'create') {
       if (rooms.size >= 500) return send({ t: 'error', msg: 'Сервер зайнятий, спробуйте пізніше' });
-      const r = new Room(newCode(), m.mode, m.hard);
+      const r = m.mode === 'arena' ? new Arena(newCode(), m.mode, m.hard) : new Room(newCode(), m.mode, m.hard);
       rooms.set(r.code, r);
-      sit(r, 0);
+      sit(r, 0, null, m.name);
     } else if (m.t === 'join') {
       const r = rooms.get(String(m.code || '').toUpperCase());
       if (!r) return send({ t: 'error', msg: 'Кімнату не знайдено' });
@@ -445,9 +622,9 @@ wss.on('connection', ws => {
         if (m.key !== r.key) return send({ t: 'error', msg: 'Запрошення недійсне' });
         if (r.mode === 'solo') return send({ t: 'error', msg: 'Це гра для одного' });
         i = r.players.findIndex(p => !p || !p.token);
-        if (i < 0) return send({ t: 'error', msg: 'У кімнаті вже двоє' });
+        if (i < 0) return send({ t: 'error', msg: r.mode === 'arena' ? 'Арена заповнена' : 'У кімнаті вже двоє' });
       }
-      sit(r, i, m.token);
+      sit(r, i, m.token, m.name);
     } else if (m.t === 'ping') {
       send({ t: 'pong', at: m.at });
     } else if (room) {
