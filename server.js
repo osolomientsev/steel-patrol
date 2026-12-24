@@ -529,6 +529,9 @@ function findPath(map, n, from, to) {
   return path.reverse();
 }
 
+// експеримент: на загальній арені боти не виходять і не змінюються, щоб статистика накопичувалась
+const STABLE_LOBBY = true;
+
 class Arena extends Room {
   constructor(code, mode, hard) {
     super(code, mode, hard);
@@ -659,12 +662,16 @@ class Arena extends Room {
   balanceBots() {
     const humans = this.players.filter(p => p && !p.bot && (p.ws || !this.open)).length;
     const total = this.open ? this.botTarget : BOT_TOTAL;
-    const want = this.botsOn ? Math.max(0, total - humans) : 0;
+    const stable = this.open && STABLE_LOBBY;
+    // у стабільному режимі люди не витісняють ботів, поки є вільні місця
+    const want = !this.botsOn ? 0 : stable ? Math.min(total, ARENA_MAX - humans) : Math.max(0, total - humans);
     const bots = () => this.players.map((p, i) => p?.bot ? i : -1).filter(i => i >= 0);
     // лишним уходит тот, кто сейчас подбит: так это незаметно
     const spare = list => list.find(i => this.players[i].respawn > 0) ?? list[list.length - 1];
     while (bots().length > want) this.removePlayer(spare(bots()));
     if (!this.open) { while (bots().length < want && this.addBot()) {} return; }
+
+    if (stable) { if (bots().length < want) this.addBot(); return; }
 
     if ((this.targetT -= DT) <= 0) { this.targetT = rand(300, 600); this.botTarget = Math.floor(rand(5, 9)); }
     for (const i of bots()) {
