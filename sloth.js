@@ -1,8 +1,8 @@
 // Ніндзя-лінивець: кімнати та вся логіка гри на сервері
-const W = 19, H = 21, DT = 1 / 30;
+const W = 19, H = 27, DT = 1 / 30;
 const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
-const HOME = [[9, 9], [7, 9], [11, 9]], START = [[9, 19], [1, 13], [17, 13], [9, 3]];
-const CORNERS = [[1, 1], [17, 1], [1, 19], [17, 19]];
+const HOME = [[9, 13], [7, 13], [11, 13]], START = [[9, 25], [1, 19], [17, 19], [9, 3]];
+const CORNERS = [[1, 1], [17, 1], [1, 25], [17, 25]];
 const BOT_NAMES = ['Соня', 'Мокко', 'Банзай', 'Ківі', 'Тофу', 'Борщик'];
 const rooms = new Map();
 const pick = a => a[Math.random() * a.length | 0];
@@ -26,7 +26,7 @@ function maze() {
       open(x + a, y + b); ways++;
     }
   }
-  for (let x = 6; x <= 12; x++) m[9][x] = 0;                                  // двір сторожів
+  for (let x = 6; x <= 12; x++) m[13][x] = 0;                                  // двір сторожів
   return m;
 }
 const free = (r, x, y) => y >= 0 && y < H && x >= 0 && x < W && !r.maze[y][x];
@@ -36,30 +36,25 @@ function entity(r, kind, n, human) {
   return { id: r.ids++, kind, n, human, color: kind ? n % 3 : n, name: human ? human.name : BOT_NAMES[(r.ids - 1) % BOT_NAMES.length],
     cx, cy, p: 0, dir: -1, want: -1, power: 0, out: 0, pts: 0, hold: kind ? 1 + n * 1.8 : 0 };      // сторожі виходять по черзі
 }
-const place = e => { [e.cx, e.cy] = e.kind ? HOME[e.n % 3] : START[e.n]; e.p = 0; e.dir = e.want = -1; e.power = 0; e.still = e.hidden = e.spotted = false; e.stun = 0; e.hold = e.kind ? 1 + e.n * 1.8 : 0; };
+const place = e => { [e.cx, e.cy] = e.kind ? HOME[e.n % 3] : START[e.n]; e.p = 0; e.dir = e.want = -1; e.power = 0; e.hidden = false; e.stun = 0; e.hold = e.kind ? 1 + e.n * 1.8 : 0; };
 
 // пригода: 12 рівнів, 4 світи по 3. У 2-му світі банани, у 3-му лід, у 4-му портали, на 12-му головний сторож
 function decorate(r) {
-  r.deco = Array(W * H).fill('.'); r.peels = []; r.bananas = 0; r.nap = 1; r.piece = null; r.pieceT = 0; r.gotPiece = false; r.pepperT = 0;
+  r.deco = Array(W * H).fill('.'); r.peels = []; r.bananas = 0; r.cool = 0; r.piece = null; r.pieceT = 0; r.gotPiece = false; r.pepperT = 0;
   if (r.mode !== 'classic') return;
   r.world = (r.level - 1) / 3 | 0; r.lives = 3;
   const cells = [];
-  for (let i = 0; i < W * H; i++) if (r.items[i] === '.' && Math.abs(i % W - 9) + Math.abs((i / W | 0) - 19) > 3) cells.push(i);
+  for (let i = 0; i < W * H; i++) if (r.items[i] === '.' && Math.abs(i % W - 9) + Math.abs((i / W | 0) - 25) > 3) cells.push(i);
   const take = () => cells.splice(Math.random() * cells.length | 0, 1)[0];
-  if (r.world === 3) for (const [x, y] of [[3, 5], [15, 15]]) { r.deco[y * W + x] = 'O'; r.items[y * W + x] = ' '; cells.splice(cells.indexOf(y * W + x), 1); }
-  for (const [x0, y0, x1, y1] of [[1, 2, 8, 7], [10, 2, 17, 7], [1, 10, 8, 14], [10, 10, 17, 14], [1, 15, 8, 19], [10, 15, 17, 19]]) {   // по схованці в кожній частині саду
-    const list = cells.filter(i => i % W >= x0 && i % W <= x1 && (i / W | 0) >= y0 && (i / W | 0) <= y1);
-    if (!list.length) continue;
-    for (let k = 0; k < 2 && list.length; k++) { const i = list.splice(Math.random() * list.length | 0, 1)[0]; cells.splice(cells.indexOf(i), 1); r.deco[i] = 'N'; }
-  }
-  if (r.world === 2) for (let k = 0; k < 22; k++) r.deco[take()] = 'I';
+  if (r.world === 3) for (const [x, y] of [[3, 5], [15, 21]]) { r.deco[y * W + x] = 'O'; r.items[y * W + x] = ' '; cells.splice(cells.indexOf(y * W + x), 1); }
+  if (r.world === 2) for (let k = 0; k < 28; k++) r.deco[take()] = 'I';
   if (r.world >= 1) for (let k = 0; k < 4; k++) r.items[take()] = 'B';
 }
 
 function setup(r) {
   r.maze = maze(); r.items = Array(W * H).fill(' '); r.ids = 0; r.ents = [];
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    if (!r.maze[y][x] && !(y === 9 && x > 4 && x < 14)) r.items[y * W + x] = '.';
+    if (!r.maze[y][x] && !(y === 13 && x > 4 && x < 14)) r.items[y * W + x] = '.';
   }
   for (const [x, y] of CORNERS) r.items[y * W + x] = 'P';
   for (const [x, y] of START.slice(0, r.mode === 'race' ? 4 : 1)) r.items[y * W + x] = ' ';
@@ -78,7 +73,7 @@ function setup(r) {
   }
   for (const e of r.ents) if (e.human) e.human.ent = e;
   r.time = r.mode === 'classic' ? 0 : 90; r.lives = r.mode === 'hunt' ? 2 : r.lives;
-  r.got = 0; r.goal = r.mode === 'hunt' ? 80 : r.items.filter(c => c === '.').length;
+  r.got = 0; r.goal = r.mode === 'hunt' ? 100 : r.items.filter(c => c === '.').length;
   r.phase = 'ready'; r.wait = 2.5; r.msg = ''; r.ver++;
 }
 
@@ -139,7 +134,6 @@ function move(r, e, speed) {
     if (e.p === 0) {
       if (!e.human) e.want = think(r, e);
       const can = d => d >= 0 && free(r, e.cx + DIRS[d][0], e.cy + DIRS[d][1]);
-      if (e.still && r.deco[at(e)] === 'N') { e.dir = -1; return; }             // завмер у кущі
       if (r.deco[at(e)] === 'I' && can(e.dir)) { } else if (can(e.want)) e.dir = e.want; else if (!can(e.dir)) { e.dir = -1; return; }
     }
     const step = Math.min(left, 1 - e.p);
@@ -178,6 +172,7 @@ function tick(r) {
   for (const e of r.ents) {
     if (e.out > 0) { if ((e.out -= DT) <= 0) { e.out = 0; place(e); } continue; }
     e.power = Math.max(0, e.power - DT);
+    if (e.hidden) { e.speed = 0; continue; }
     if (e.hold > 0) { e.hold -= DT; e.speed = 0; continue; }
     if (e.stun > 0) { e.stun -= DT; e.speed = 0; continue; }
     let speed = e.kind ? (r.mode === 'classic' ? (e.boss ? 3.9 : 3.6 + r.level * 0.09 - (r.world === 2 ? 0.45 : 0)) : e.human ? 4.7 : 4.3) : 5.1;
@@ -217,17 +212,13 @@ function tick(r) {
   else if (r.mode === 'race' && (r.time <= 0 || !mango)) { const w = sloths.reduce((a, b) => b.pts > a.pts ? b : a); finish(r, 'Переміг ' + w.name + ': ' + w.pts); }
 }
 
-// схованки, кусочок карти та перчини на фінальному рівні
+// лінивець вийшов зі стіни: схованка перезаряджається
+function reveal(r, s) { s.hidden = false; r.cool = 10; r.fx.push([...pos(s), 6]); }
+// схованка, кусочок карти та перчини на фінальному рівні
 function adventure(r) {
   const s = r.ents[0], here = at(s);
-  if (s.still && s.p === 0 && r.deco[here] === 'N' && s.power === 0) {
-    if (!s.hidden && !s.spotted) {
-      if (r.nap < 0.25 || r.ents.some(o => o.kind && !o.out && Math.hypot(pos(o)[0] - s.cx, pos(o)[1] - s.cy) < 1.5)) s.spotted = true;   // помітили, ховатися пізно
-      else s.hidden = true;
-    }
-  } else s.hidden = s.spotted = false;
-  if (s.hidden) { if ((r.nap -= DT / 5) <= 0) { r.nap = 0; s.hidden = s.still = false; r.fx.push([s.cx, s.cy, 6]); } }       // заснув!
-  else r.nap = Math.min(1, r.nap + DT / 8);
+  if (s.hidden) { if ((s.hide -= DT) <= 0) reveal(r, s); }
+  else r.cool = Math.max(0, r.cool - DT);
   if (!r.have && !r.gotPiece) {
     if (r.piece) {
       const [x, y] = pos(s);
@@ -250,7 +241,7 @@ function snapshot(r) {
   const full = r.sent !== r.ver, fresh = r.sentMaze !== r.maze;
   const s = { t: 's', phase: r.phase, mode: r.mode, msg: r.msg, time: Math.max(0, Math.ceil(r.time)), level: r.level, lives: r.lives, got: r.got, goal: r.goal, people: r.humans.length, fx: r.fx,
     e: r.ents.map(e => [e.id, ...pos(e).map(v => Math.round(v * 100) / 100), e.dir, e.kind, e.color, e.out ? 2 : e.power > 0 ? 1 : e.hidden ? 3 : e.stun > 0 ? 4 : 0, e.name, e.pts, e.speed || 0, e.boss ? e.hp : 0]),
-    world: r.world || 0, piece: r.piece, gotPiece: r.gotPiece, bananas: r.bananas, nap: Math.round(r.nap * 100) / 100, peels: r.peels, still: !!r.ents[0]?.still,
+    world: r.world || 0, piece: r.piece, gotPiece: r.gotPiece, bananas: r.bananas, nap: r.ents[0]?.hidden ? Math.round(r.ents[0].hide / 3 * 100) / 100 : 0, cool: Math.ceil(r.cool || 0), peels: r.peels,
     scared: r.ents.some(e => !e.kind && e.power > 0) };
   if (full) { s.items = r.items.join(''); r.sent = r.ver; }
   if (fresh) { s.maze = r.maze.flat().join(''); s.deco = r.deco.join(''); r.sentMaze = r.maze; }        // лабіринт лише раз на рівень
@@ -303,8 +294,11 @@ function connection(ws) {
       room = r;
       send(ws, { t: 'joined', code: r.code, mode: r.mode });
       r.ver++; r.sentMaze = null;
-    } else if (m.t === 'd' && me?.ent && [0, 1, 2, 3].includes(m.d)) { me.ent.want = m.d; me.ent.still = false; }
-    else if (m.t === 'freeze' && room?.mode === 'classic' && me.ent) me.ent.still = !me.ent.still;
+    } else if (m.t === 'd' && me?.ent && [0, 1, 2, 3].includes(m.d)) { me.ent.want = m.d; if (me.ent.hidden) reveal(room, me.ent); }
+    else if (m.t === 'freeze' && room?.mode === 'classic' && room.phase === 'play' && me.ent) {   // миттєво сховатися в стіну на 3 секунди
+      if (me.ent.hidden) reveal(room, me.ent);
+      else if (room.cool <= 0) { me.ent.hidden = true; me.ent.hide = 3; room.fx.push([...pos(me.ent), 6]); }
+    }
     else if (m.t === 'banana' && room?.mode === 'classic' && room.phase === 'play' && room.bananas > 0 && me.ent) { room.bananas--; room.peels.push(at(me.ent)); }
     else if (m.t === 'next' && room?.phase === 'won' && room.level < 12) { room.level++; room.have = !!m.have; setup(room); }
     else if (m.t === 'again' && room?.phase === 'over') { room.lives = 3; me.score = 0; setup(room); }
