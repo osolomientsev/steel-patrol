@@ -819,6 +819,21 @@ class Arena extends Room {
   }
 }
 
+// скидання рахунку на загальній арені: пароль задається змінною RESET_KEY на сервері, у коді його немає
+const RESET_KEY = process.env.RESET_KEY || '';
+let resetFails = [];
+const sameKey = s => { const h = v => crypto.createHash('sha256').update(v).digest(); return crypto.timingSafeEqual(h(String(s)), h(RESET_KEY)); };
+function resetScores(key) {
+  if (!RESET_KEY) return 'Скидання вимкнено на сервері';
+  resetFails = resetFails.filter(t => Date.now() - t < 600000);
+  if (resetFails.length >= 5) return 'Забагато спроб, зачекайте 10 хвилин';
+  if (!sameKey(key)) { resetFails.push(Date.now()); return 'Невірний пароль'; }
+  for (const p of lobby.players) if (p) Object.assign(p, { score: 0, kills: 0, deaths: 0, streak: 0 });
+  lobby.dethrone(); lobby.mark = -1;
+  for (const t of lobby.tanks) t.hp = Math.min(t.hp, lobby.maxHp(t));
+  return 'Рахунок скинуто';
+}
+
 const rooms = new Map();
 const lobby = new Arena(LOBBY, 'arena', false);
 lobby.start();
@@ -904,10 +919,11 @@ wss.on('connection', ws => {
       room = lobby; slot = -1;
       watcher = { ws, follow: -1, cam: null, ack: room.seq || 0, last: room.seq || 0, lag: false };
       room.watchers.add(watcher);
-      send({ t: 'joined', code: room.code, you: -1, token: null, key: null });
+      send({ t: 'joined', code: room.code, you: -1, token: null, key: null, canReset: !!RESET_KEY });
       send(room.snapshot(true, -1, watcher));
     } else if (watcher) {
       if (m.t === 'ack' && Number.isInteger(m.n)) watcher.ack = m.n;
+      else if (m.t === 'reset') send({ t: 'notice', msg: resetScores(m.key) });
       else if (m.t === 'follow') {
         const live = room.tanks.map(t => t.p).sort((a, b) => a - b);
         watcher.follow = live.find(p => p > watcher.follow) ?? live[0] ?? -1;

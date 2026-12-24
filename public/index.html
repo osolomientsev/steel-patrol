@@ -102,6 +102,7 @@ canvas{width:100%;height:100%;display:block;image-rendering:pixelated;background
     <button id="follow" class="alt">Інший танк ▶</button>
     <button id="play">Грати</button>
     <button id="leave" class="alt">Меню</button>
+    <button id="reset" class="alt" hidden>↺ Скинути рахунок</button>
   </div>
 </div>
 
@@ -131,7 +132,9 @@ function connect(first) {
     const m = JSON.parse(e.data);
     if (m.t === 'error' && m.reload && !store.get('reloaded:' + PROTO)) { store.set('reloaded:' + PROTO, '1'); location.reload(); }
     else if (m.t === 'error') { code = null; showMenu(m.msg); }
+    else if (m.t === 'notice') alert(m.msg);
     else if (m.t === 'joined') {
+      $('reset').hidden = !m.canReset;
       code = m.code; you = m.you; token = m.token;
       key = m.key;
       watching = you < 0; S = null; hadOwn = false;
@@ -210,6 +213,7 @@ const joinLobby = () => ({ t: 'join', code: 'MAIN', token: store.get('tok:MAIN')
 const watchLobby = () => { store.set('nick', nickValue()); $('nick').blur(); connect({ t: 'watch' }); };
 $('lobby').onclick = watchLobby;
 $('follow').onclick = () => ws.send(JSON.stringify({ t: 'follow' }));
+$('reset').onclick = () => { const k = prompt('Пароль для скидання рахунку'); if (k) ws.send(JSON.stringify({ t: 'reset', key: k })); };
 $('play').onclick = () => ws.send(JSON.stringify({ ...joinLobby(), v: PROTO, desktop: DESKTOP }));
 function exit() {
   // из своей комнаты вернуться по меню нельзя, поэтому переспрашиваем
