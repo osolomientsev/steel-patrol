@@ -37,6 +37,21 @@ button.alt{background:linear-gradient(#5a5590,#37326a 60%,#2a2554);color:#fdf3dc
 #cross i:nth-child(4){left:0;top:var(--b);border-radius:8px 0 0 8px}
 #cross b{position:absolute;left:var(--b);top:var(--b);width:var(--b);height:var(--b);background:#37326a}
 #hint{position:absolute;left:0;right:0;bottom:4px;text-align:center;font-size:11px;opacity:.5;pointer-events:none}
+.sheet{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:safe center;gap:10px;padding:16px;overflow:auto;touch-action:pan-y;text-align:center}
+.sheet h2{color:#ffd66b;text-shadow:2px 2px 0 #6b2a08;font-size:22px}
+.sheet button{flex:none}
+#puzzle{width:min(100%,340px);image-rendering:pixelated;border:3px solid #ffd66b;border-radius:6px}
+#levels{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:min(340px,100%)}
+#levels button{width:100%;padding:8px}
+#levels button:disabled{filter:grayscale(1) brightness(.45)}
+#board{display:grid;grid-template-columns:repeat(6,1fr);width:min(92vw,52dvh,380px);aspect-ratio:1;background:#14102e;border:3px solid #ffd66b;border-radius:8px;touch-action:none}
+#board i{display:block;aspect-ratio:1;background-size:86% 86%;background-repeat:no-repeat;background-position:center;image-rendering:pixelated;border-radius:6px}
+#board i.sel{background-color:#5a5590}
+#board i.pop{background-color:#ffd66b}
+.act{position:absolute;bottom:18px;width:64px;height:64px;padding:0;border-radius:50%;font-size:24px;line-height:1}
+.act small{display:block;font-size:10px}
+#freeze{left:8px}#peel{right:8px}
+#freeze.on{filter:brightness(1.4) hue-rotate(60deg)}
 </style>
 </head>
 <body>
@@ -44,7 +59,7 @@ button.alt{background:linear-gradient(#5a5590,#37326a 60%,#2a2554);color:#fdf3dc
   <canvas id="hero" width="32" height="32"></canvas>
   <h1>НІНДЗЯ<br>ЛІНИВЕЦЬ</h1>
   <input id="nick" maxlength="10" placeholder="Твоє ім’я" autocomplete="off" spellcheck="false">
-  <button id="classic">🥭 Один (і без інтернету)</button>
+  <button id="classic">🗺️ Пригода (і без інтернету)</button>
   <button id="hunt">🔦 Погоня: друг за сторожа</button>
   <button id="race">🏁 Гонка за манго</button>
   <button id="enter" hidden>Увійти до друга</button>
@@ -52,109 +67,187 @@ button.alt{background:linear-gradient(#5a5590,#37326a 60%,#2a2554);color:#fdf3dc
   <p class="tip" id="best"></p>
   <div id="err"></div>
 </div>
+<div id="map" class="sheet">
+  <h2>Карта Золотого манго</h2>
+  <canvas id="puzzle" width="480" height="360"></canvas>
+  <p class="tip" id="found"></p>
+  <div id="levels"></div>
+  <p class="tip">На кожному рівні сховано кусочок карти 🧩. З’являється ненадовго: встигни забрати!<br>🌿 «Замри»: лінивець сховається в наступному кущі. Не засни!</p>
+  <button id="home" class="alt">Назад</button>
+</div>
+<div id="m3" class="sheet">
+  <h2>Фруктова брама</h2>
+  <p class="tip" id="m3info"></p>
+  <div id="board"></div>
+  <p class="tip">Міняй сусідні фрукти місцями, щоб зібрати три й більше в ряд.</p>
+  <button id="m3go" hidden></button>
+  <button id="m3skip" class="alt" hidden>Пропустити</button>
+  <button id="m3map" class="alt">До карти</button>
+</div>
 <div id="game">
   <div id="hud"><button id="exit" class="alt" aria-label="Меню">☰</button><span id="h1"></span><span id="h2"></span><span id="h3"></span><button id="inv" class="alt">👥</button><button id="mute" class="alt" aria-label="Звук">🔊</button></div>
-  <div id="screen"><canvas id="cv" width="608" height="672"></canvas><div id="banner"><span id="title"></span><span id="sub"></span><button id="again">Ще раз</button></div></div>
-  <div id="pad"><div id="cross"><i>▲</i><i>▶</i><i>▼</i><i>◀</i><b></b></div><div id="hint">води пальцем у будь-якому напрямку</div></div>
+  <div id="screen"><canvas id="cv" width="912" height="1008"></canvas><div id="banner"><span id="title"></span><span id="sub"></span><button id="again">Ще раз</button><button id="go">Далі</button></div></div>
+  <div id="pad"><div id="cross"><i>▲</i><i>▶</i><i>▼</i><i>◀</i><b></b></div><button id="freeze" class="act" aria-label="Замри">🌿<small>замри</small></button><button id="peel" class="act" aria-label="Банан">🍌<small id="bn">0</small></button><div id="hint">води пальцем у будь-якому напрямку</div></div>
 </div>
 <script src="/engine.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const ctx = $('cv').getContext('2d');
-const W = 19, H = 21, T = 32;
-const BANDS = ['#ff4d5e', '#37d6ff', '#7dff6b', '#ff7ae0'];
-const UNIFORM = [['#3f6bd8', '#27418c', '#7fa4ff'], ['#8a46c2', '#562a80', '#c084f0'], ['#2f9a78', '#1c614c', '#6fd6b2']];
+const W = 19, H = 21, T = 48;
 const store = { get(k){ try { return localStorage.getItem('sloth:' + k) } catch { return null } }, set(k,v){ try { localStorage.setItem('sloth:' + k, v) } catch {} } };
 
-// ---- піксель-арт 16×16, кожен піксель 2×2 ----
-function sprite(rows, pal) {
-  const c = document.createElement('canvas'); c.width = c.height = 32;
-  const g = c.getContext('2d');
-  rows.forEach((row, y) => [...row].forEach((ch, x) => { if (pal[ch]) { g.fillStyle = pal[ch]; g.fillRect(x * 2, y * 2, 2, 2); } }));
-  return c;
-}
-const SLOTH = [
-  '................',
-  '.....kkkkkk.....',
-  '...kklbbbbbkk...',
-  '..kcccccccccck..',
-  '..kcccccccccck.c',
-  '.klffffffffffdkc',
-  '.klfmmffffmmfdk.',
-  '.kbmmwmffmwmmdk.',
-  '.kbmmkffffkmmdk.',
-  '.kbffffnnffffdk.',
-  '..kbfffkkfffdk..',
-  '.kbkkffffffkkbk.',
-  'kbbk.kddddk.kbbk',
-  'kwk..kbbbbk..kwk',
-  '....kbdkkdbk....',
-  '....kkk..kkk....'];
-const SLOTH_BACK = SLOTH.map((r, y) => y >= 5 && y <= 10 ? r.replace(/[fmwn]/g, 'b').replace(/kk(?=bbbd)/, 'dd') : r);
-const step2 = rows => rows.map((r, y) => y >= 12 ? [...r].reverse().join('') : r).map((r, y) => y === 15 ? '...kkk....kkk...' : r);
-const fur = band => ({ k: '#2b160c', b: '#a8764a', d: '#76492c', l: '#cf9d6a', f: '#f3d9ae', m: '#5a3620', w: '#ffffff', n: '#2b160c', c: band });
-const slothArt = BANDS.map(c => [[sprite(SLOTH, fur(c)), sprite(step2(SLOTH), fur(c))], [sprite(SLOTH_BACK, fur(c)), sprite(step2(SLOTH_BACK), fur(c))]]);
-const GUARD = [
-  '................',
-  '.....kkkkkk.....',
-  '....khuuuuuk....',
-  '...khuuyyuuuk...',
-  '..kkkkkkkkkkkk..',
-  '...kssssssssk...',
-  '...kswkssswksk..',
-  '...ksssssssssk..',
-  '....ksstttssk...',
-  '..kkkuuuuuukkk..',
-  '.khuuuyuuuuuuuk.',
-  '.khkuuuuuuuukuk.',
-  '.ksskuuyuuukssk.',
-  '...kddddddddk...',
-  '...kddk..kddk...',
-  '..kkkk....kkkk..'];
-const guardArt = UNIFORM.map(([u, d, h]) => { const p = { k: '#14102e', u, d, h, y: '#ffd66b', s: '#f0c39a', w: '#fff', t: '#8a4b32' };
-  return [sprite(GUARD, p), sprite(GUARD.map((r, y) => y >= 14 ? ['....kddkkddk....', '....kkkkkkkk....'][y - 14] : r), p)]; });
-const scaredArt = ['#dfe9ff', '#ffb3b3'].map(u => sprite(GUARD.map((r, y) => y === 6 ? '...kwwksswwksk..' : y === 8 ? '....ksktktksk...' : r), { k: '#14102e', u, d: '#8f9ac4', h: '#fff', y: '#8f9ac4', s: '#b9d4ff', w: '#fff', t: '#14102e' }));
-const MANGO = sprite(['................', '................', '................', '................', '........gg......', '......kkgk......', '.....kyyook.....', '....kywooook....', '....kyooorrk....', '....koooorrk....', '.....koorrk.....', '......kkkk......'], { k: '#4a1c04', y: '#ffe066', o: '#ffa424', r: '#ef5a1c', w: '#fff7c2', g: '#4fd05a' });
-const PEPPER = sprite(['................', '..........gg....', '.........gg.....', '.......kkgkk....', '......krwrrrk...', '......krwrrrk...', '.....krrrrrdk...', '.....krrrrdk....', '....krrrrdk.....', '...krrrddk......', '..krrddkk.......', '..kkkkk.........'], { k: '#3a0508', r: '#ff2e3f', d: '#b30f22', w: '#ffb0b6', g: '#4fd05a' });
-{ const g = $('hero').getContext('2d'); g.drawImage(slothArt[0][0][0], 0, 0); }
-
-// ---- сад-лабіринт: малюється один раз на рівень ----
-let walls = '', back = null, lamps = [];
-function paint(maze) {
-  const c = document.createElement('canvas'); c.width = W * T; c.height = H * T;
-  const g = c.getContext('2d');
-  const r = (col, x, y, w, h) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
-  const wall = (x, y) => x < 0 || y < 0 || x >= W || y >= H || maze[y * W + x] === '1';
-  const rnd = (x, y, k) => Math.abs(Math.sin(x * 127.1 + y * 311.7 + k * 74.7) * 43758.5) % 1;
-  lamps = [];
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const px = x * T, py = y * T;
-    if (!wall(x, y)) {                                             // бруківка
-      r('#2b2450', px, py, T, T);
-      for (let i = 0; i < 4; i++) { const a = (i % 2) * 16, b = (i >> 1) * 16; r(['#332b5e', '#2f2857', '#382f66'][rnd(x, y, i) * 3 | 0], px + a + 1, py + b + 1, 14, 14); r('rgba(255,255,255,.07)', px + a + 1, py + b + 1, 14, 2); }
-      if (wall(x, y - 1)) r('rgba(0,0,0,.4)', px, py, T, 8);
-      if (wall(x - 1, y)) r('rgba(0,0,0,.25)', px, py, 5, T);
-      continue;
-    }
-    r('#14503c', px, py, T, T);                                    // живопліт
-    for (let i = 0; i < 14; i++) {
-      const a = rnd(x, y, i) * 26 | 0, b = rnd(y, x, i + 9) * 26 | 0;
-      r(['#1d6b47', '#2a8a52', '#0f3f33'][i % 3], px + (a & ~1), py + (b & ~1), 6, 4);
-      if (i % 3 === 1) r('#56c265', px + (a & ~1) + 2, py + (b & ~1), 2, 2);
-    }
-    if (!wall(x, y - 1)) { r('#72d96c', px, py, T, 2); r('#3fa85a', px, py + 2, T, 4); }
-    if (!wall(x, y + 1)) { r('#6b3f28', px, py + T - 8, T, 8); r('#94603a', px, py + T - 8, T, 2); for (let k = 6; k < T; k += 10) r('#452616', px + k, py + T - 6, 2, 6); }
-    if (!wall(x - 1, y)) r('#2f9355', px, py, 3, T);
-    if (!wall(x + 1, y)) r('#0b3128', px + T - 3, py, 3, T);
-    if (rnd(x, y, 40) < 0.06) { r('#ff9ac8', px + 10, py + 10, 4, 4); r('#ffe066', px + 12, py + 12, 2, 2); }
-    if (!wall(x, y + 1) && rnd(x, y, 50) < 0.16) lamps.push([px + 16, py + 14]);
+// ---- піксель-арт: персонажі 32×32, кожен піксель мистецтва = 2 пікселі полотна ----
+const make = (n, k = n) => { const c = document.createElement('canvas'); c.width = n; c.height = k; return c; };
+// фігури складаємо в сітку, а тоді обводимо темним контуром
+function pixels(build, outline = '#1a0e18') {
+  const N = 32, a = Array(N * N).fill(null);
+  const put = (x, y, c) => { if (x >= 0 && y >= 0 && x < N && y < N) a[y * N + x] = c; };
+  const box = (x, y, w, h, c) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) put(x + i, y + j, c); };
+  const oval = (cx, cy, rx, ry, c) => { for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2 <= 1) put(x, y, c); };
+  build({ put, box, oval });
+  const out = make(N), g = out.getContext('2d');
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    let c = a[y * N + x];
+    if (!c && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([u, v]) => x + u >= 0 && x + u < N && y + v >= 0 && y + v < N && a[(y + v) * N + x + u])) c = outline;
+    if (c) { g.fillStyle = c; g.fillRect(x, y, 1, 1); }
   }
-  for (const [x, y] of lamps) { r('#2a1606', x - 6, y - 8, 12, 18); r('#ff8a3c', x - 4, y - 5, 8, 12); r('#ffe066', x - 2, y - 2, 4, 6); r('#ffd66b', x - 7, y - 10, 14, 3); }
+  return out;
+}
+const SWING = [0, 1, 0, -1];
+// look: кольори хутра та очі. Прикмети лінивця: темні смуги від очей навскоси, плаский широкий писок,
+// жодних круглих вух, довгі лапи з трьома гачками, кудлатий чубчик
+const LOOK = { fur: '#8a6a4e', shade: '#63492f', lite: '#ab8a66', cream: '#f3e2bd', mask: '#3b2418', eyes: 'sly' };
+function slothFrame(band, dark, face, f, blink, look = LOOK) {      // face: 0 спиною, 1 боком, 2 лицем
+  const s = SWING[f], bob = f % 2, { fur, shade, lite, cream, mask, eyes } = look, claw = '#fbf3dc';
+  return pixels(({ put, box, oval }) => {
+    box(10 + s, 27 - Math.max(0, s), 4, 3, shade); box(18 - s, 27 - Math.max(0, -s), 4, 3, shade);
+    for (const x of [10, 12]) put(x + s, 30 - Math.max(0, s), claw); for (const x of [19, 21]) put(x - s, 30 - Math.max(0, -s), claw);
+    oval(16, 23 + bob, 7, 6, fur); if (face) oval(16, 24 + bob, 4, 4, lite);
+    for (const [x, d, hook] of [[5, s, 1], [27, -s, -1]]) {          // довгі лапи аж до землі
+      oval(x, 22 + bob + d, 2.6, 6, fur); oval(x, 25 + bob + d, 2.4, 3, shade);
+      for (const k of [-2, 0, 2]) { put(x + k - (k > 0), 28 + bob + d, claw); put(x + k - (k > 0), 29 + bob + d, claw); put(x + k - (k > 0) + hook, 30 + bob + d, claw); }
+    }
+    const y = 12 + bob, dx = face === 1 ? 3 : 0;
+    oval(16, y, 13, 10, fur); oval(14, y - 3, 8, 5, lite); oval(16, y + 1, 12, 8, fur);
+    for (const [x, u, v] of [[3, 0, 3], [2, 0, 5], [29, 0, 3], [30, 0, 5], [6, 0, 9], [26, 0, 9]]) put(x + u, y + v, fur);   // кудлатість
+    put(15, y - 11, fur); put(17, y - 11, fur); put(17, y - 12, fur); put(19, y - 11, lite);
+    if (face) {
+      oval(16 + dx, y + 2, 10, 7.5, cream);
+      for (const side of [-1, 1]) {                                  // смуги навскоси вниз
+        const cx = 16 + dx + side * 4;
+        oval(cx, y + 1.5, 2.8, 2.6, mask); oval(cx + side * 2.5, y + 3, 2.8, 2.2, mask); oval(cx + side * 4.8, y + 4.3, 2.4, 1.6, mask);
+        const ex = cx + (side < 0 ? -1 : -1);
+        if (blink) box(ex, y + 2, 3, 1, cream);
+        else if (eyes === 'sleepy') { box(ex, y + 2, 3, 1, cream); box(ex, y + 3, 2, 1, '#0d0608'); put(ex + (side < 0 ? 1 : 0), y + 3, '#fff'); }
+        else if (eyes === 'sly') { box(ex, y + 1, 3, 2, '#fff'); put(ex + (side < 0 ? 2 : 0), y + 2, '#0d0608'); put(ex + 1, y + 2, '#0d0608'); box(ex, y, 3, 1, mask); put(ex + (side < 0 ? 2 : 0), y + 1, mask); }
+        else { box(ex, y, 3, 4, '#fff'); box(ex + (side < 0 ? 1 : 0), y + 1, 2, 3, '#0d0608'); put(ex + 1, y + 1, '#fff'); }
+      }
+      box(14 + dx, y + 4, 4, 2, '#24140f'); box(15 + dx, y + 6, 2, 1, '#24140f'); put(15 + dx, y + 4, '#8a6a5c');
+      put(12 + dx, y + 6, mask); box(13 + dx, y + 7, 2, 1, mask); box(15 + dx, y + 8, 2, 1, mask); box(17 + dx, y + 7, 2, 1, mask); put(19 + dx, y + 6, mask);
+    } else { oval(16, y + 2, 8, 6, shade); box(15, y, 2, 10, mask); box(14, y + 14, 4, 2, shade); }
+    box(4, y - 6, 24, 3, band); box(5, y - 3, 22, 1, dark);
+    for (let i = 0; i < 4; i++) { const w = i > 1 ? s : 0; put(28 + i, y - 5 + i + w, band); put(28 + i, y - 4 + i + w, dark); put(27 + i, y - 6 + (i >> 1) - w, band); }
+    if (face) { box(14 + dx, y - 6, 4, 3, '#dfe6f5'); box(15 + dx, y - 5, 2, 1, '#7c89ac'); }
+  });
+}
+function guardFrame(coat, deep, hi, face, f, scared) {
+  const s = SWING[f], bob = f % 2, skin = scared ? '#b9d4ff' : '#f3c39b';
+  return pixels(({ put, box, oval }) => {
+    box(10 + s, 26, 5, 5 - Math.max(0, s), '#2b2440'); box(17 - s, 26, 5, 5 - Math.max(0, -s), '#2b2440');
+    oval(16, 22 + bob, 9, 7, coat); oval(13, 20 + bob, 4, 4, hi); box(8, 25 + bob, 16, 2, '#1d1830'); box(15, 25 + bob, 3, 2, '#ffd35c');
+    if (face) { put(16, 19 + bob, '#ffd35c'); put(16, 22 + bob, '#ffd35c'); box(19, 20 + bob, 3, 3, '#ffd35c'); }
+    oval(7, 22 + bob - s, 3, 4, deep); oval(25, 22 + bob + s, 3, 4, deep); oval(7, 26 + bob - s, 2, 2, skin); oval(25, 26 + bob + s, 2, 2, skin);
+    const y = 12 + bob, dx = face === 1 ? 2 : 0;
+    oval(16, y + 1, 9, 8, face ? skin : '#6b4630');
+    if (face) {
+      if (scared) { for (const x of [11, 19]) { box(x + dx, y - 1, 3, 4, '#fff'); put(x + 1 + dx, y + 1, '#14102e'); } oval(16 + dx, y + 6, 2.5, 2, '#3a1020'); put(25, y - 2, '#7ad4ff'); put(25, y - 1, '#7ad4ff'); put(26, y, '#7ad4ff'); }
+      else { for (const x of [12, 19]) { box(x - 1 + dx, y - 1, 4, 1, '#4a2c1c'); box(x + dx, y + 1, 2, 2, '#14102e'); put(x + dx, y + 1, '#fff'); } oval(13 + dx, y + 5, 3.4, 1.6, '#6b4630'); oval(19 + dx, y + 5, 3.4, 1.6, '#6b4630'); oval(16 + dx, y + 3, 2, 2, '#e8a67e'); }
+    }
+    oval(16, y - 6, 11, 6, coat); box(5, y - 5, 22, 2, deep); oval(13, y - 9, 4, 2, hi);               // кашкет
+    if (face) { box(8 + dx, y - 3, 16, 2, '#14102e'); oval(16 + dx, y - 7, 2.5, 2.5, '#ffd35c'); put(15 + dx, y - 8, '#fff3b0'); }
+  });
+}
+const BANDS = [['#ff4d5e', '#b3203a'], ['#37d6ff', '#1282b8'], ['#7dff6b', '#2fa838'], ['#ff7ae0', '#b8339a']];
+const UNIFORM = [['#4a78e8', '#2b479c', '#86a9ff'], ['#9a52d6', '#5f2f92', '#cd96fa'], ['#35ab86', '#1f6c56', '#78dfbc']];
+const frames = fn => [0, 1, 2].map(face => [0, 1, 2, 3].map(f => fn(face, f)));
+const slothArt = BANDS.map(([a, b]) => ({ walk: frames((face, f) => slothFrame(a, b, face, f)), blink: slothFrame(a, b, 2, 0, true) }));
+const guardArt = UNIFORM.map(([a, b, c]) => frames((face, f) => guardFrame(a, b, c, face, f)));
+const scaredArt = [['#5c6fd6', '#3a479c', '#93a4f5'], ['#f2f2fa', '#b9bcd6', '#ffffff']].map(([a, b, c]) => [0, 1, 2, 3].map(f => guardFrame(a, b, c, 2, f, true)));
+const MANGO = pixels(({ put, box, oval }) => { oval(16, 18, 7, 8, '#ff9a1f'); oval(14, 16, 5, 5, '#ffc63d'); oval(13, 14, 2.5, 2.5, '#fff0a0'); oval(19, 21, 4, 4, '#ee5a1c'); box(16, 8, 2, 3, '#6b3f1c'); oval(21, 9, 4, 2.2, '#4fd05a'); put(20, 9, '#b6ffae'); }, '#4a1c04');
+const PEPPER = pixels(({ oval, box, put }) => { for (let i = 0; i < 16; i++) { const t = i / 15; oval(21 - t * 14 + Math.sin(t * 3) * 3, 10 + t * 17, 5.6 - t * 4, 5.6 - t * 4, '#ff2e3f'); } oval(18, 11, 2, 2, '#ffb0b6'); oval(17, 14, 1, 2, '#ff7a86'); oval(21, 6, 5, 3, '#3fbf4c'); box(22, 1, 2, 4, '#2f8a3a'); put(19, 5, '#9bf5a0'); }, '#3a0508');
+const BANANA = pixels(({ oval }) => { for (let i = 0; i < 18; i++) { const t = i / 17; oval(7 + t * 18, 15 + Math.sin(t * Math.PI) * 9, 2 + Math.sin(t * Math.PI) * 2.4, 2 + Math.sin(t * Math.PI) * 2.4, '#ffe14a'); } oval(14, 22, 4, 1.5, '#fff6a8'); oval(6, 14, 2, 2, '#6b4a14'); oval(26, 14, 1.5, 2.5, '#6b4a14'); }, '#4a2c04');
+const KIWI = pixels(({ oval, put }) => { oval(16, 17, 10, 10, '#8a5a2a'); oval(16, 17, 8, 8, '#8ed63c'); oval(16, 17, 3.5, 3.5, '#eaffc0'); for (let k = 0; k < 8; k++) put(Math.round(15.5 + Math.cos(k * 0.785) * 5.5), Math.round(16.5 + Math.sin(k * 0.785) * 5.5), '#1a2a08'); }, '#2a1606');
+const BERRY = pixels(({ oval }) => { for (const [x, y] of [[11, 14], [21, 14], [16, 22]]) { oval(x, y, 5.5, 5.5, '#7a3fd6'); oval(x - 2, y - 2, 1.5, 1.5, '#d8b8ff'); } oval(16, 8, 5, 2.5, '#4fd05a'); }, '#1a0636');
+const COCONUT = pixels(({ oval }) => { oval(16, 17, 10, 10, '#7a4a28'); oval(13, 14, 4, 4, '#a0704a'); for (const [x, y] of [[14, 20], [19, 19], [18, 24]]) oval(x, y, 1.6, 1.6, '#2a1406'); }, '#1a0a02');
+{ const g = $('hero').getContext('2d'); g.drawImage(slothArt[0].walk[2][0], 0, 0); }
+
+// ---- нічний сад: малюється один раз на рівень ----
+let walls = '', deco = '', back = null, lamps = [];
+const THEMES = [
+  { name: 'Нічний сад', ground: '#2a234c', stone: ['#3b3266', '#352d5e', '#41376e', '#39316a'], seam: '#1f1a3c', base: '#10463a', shade: '#0b332d', leaf: ['#1f6f48', '#268454', '#1a5e42'], speck: '#52b866', top: '#5fd070', tip: '#b8ffa8', tuft: '#3f8a5c', flower: ['#ff8fc4', '#fff1a8'] },
+  { name: 'Осінній парк', ground: '#3a241f', stone: ['#5a3f38', '#523931', '#63463d', '#573d35'], seam: '#2a1713', base: '#8a3f14', shade: '#5e2a0c', leaf: ['#b85a18', '#d67a1e', '#a34a12'], speck: '#ffb23e', top: '#f0942a', tip: '#ffe08a', tuft: '#b8862c', flower: ['#ff5a3c', '#ffd23f'] },
+  { name: 'Зимовий двір', ground: '#253453', stone: ['#3f5580', '#384c74', '#475f8c', '#42587f'], seam: '#1c2844', base: '#1f4d5c', shade: '#153844', leaf: ['#2f6a74', '#3a7d86', '#285a66'], speck: '#bfe6f0', top: '#e8f6ff', tip: '#ffffff', tuft: '#9cc4e0', flower: ['#ffffff', '#bfe0ff'] },
+  { name: 'Храм манго', ground: '#2b1a2e', stone: ['#5b4a2e', '#52422a', '#655233', '#5e4c30'], seam: '#2c1f10', base: '#6b1620', shade: '#480d16', leaf: ['#8e1f2a', '#a82a30', '#7a1822'], speck: '#d9a21e', top: '#f2bd2c', tip: '#fff0a0', tuft: '#b8902c', flower: ['#ffd23f', '#fff1a8'] },
+];
+function paint(maze, deco = '', world = 0) {
+  const th = THEMES[world];
+  const c = make(W * T, H * T), g = c.getContext('2d');
+  const r = (col, x, y, w, h) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+  const dot = (col, cx, cy, rad) => { for (let y = -rad; y < rad; y += 2) { const w = Math.floor(Math.sqrt(Math.max(0, rad * rad - (y + 1) ** 2)) / 2) * 2; r(col, cx - w, cy + y, w * 2, 2); } };
+  const wall = (x, y) => x < 0 || y < 0 || x >= W || y >= H || maze[y * W + x] === '1';
+  let seed = 7; for (let i = 0; i < maze.length; i += 3) seed = (seed * 31 + +maze[i] + i) % 100000;
+  const rnd = () => (seed = (seed * 16807 + 11) % 2147483647) / 2147483647;
+  const even = n => Math.floor(rnd() * n / 2) * 2;
+  lamps = [];
+  r(th.ground, 0, 0, c.width, c.height);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (!wall(x, y)) {       // бруківка з каменів
+    const px = x * T, py = y * T;
+    for (const [a, b] of [[2, 2], [26, 2], [2, 26], [26, 26]]) {
+      const w = 20 - even(5), h = 20 - even(5), tone = th.stone[rnd() * 4 | 0];
+      r(th.seam, px + a, py + b + 2, w, h); r(tone, px + a + 2, py + b, w - 4, h); r(tone, px + a, py + b + 2, w, h - 4); r('rgba(255,255,255,.1)', px + a + 4, py + b + 2, w - 8, 2);
+    }
+    if (rnd() < 0.18) { const a = 8 + even(30), b = 10 + even(28); for (const [u, v] of [[0, 0], [4, -4], [8, 0]]) r(th.tuft, px + a + u, py + b + v, 2, 8 - v); }
+    if (wall(x, y - 1)) { r('rgba(6,4,20,.45)', px, py, T, 12); r('rgba(6,4,20,.25)', px, py + 12, T, 6); }
+    if (wall(x - 1, y)) r('rgba(6,4,20,.3)', px, py, 8, T);
+  }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {                         // живопліт
+    if (!wall(x, y)) continue;
+    const px = x * T, py = y * T, up = !wall(x, y - 1), dn = !wall(x, y + 1), lf = !wall(x - 1, y), rt = !wall(x + 1, y);
+    g.save(); g.beginPath(); g.roundRect(px, py, T, T, [up && lf ? 14 : 0, up && rt ? 14 : 0, dn && rt ? 14 : 0, dn && lf ? 14 : 0]); g.clip();
+    r(th.base, px, py, T, T);
+    for (let i = 0; i < 16; i++) {
+      const a = px + even(T), b = py + even(T), s = 6 + even(4);
+      dot(th.shade, a + 2, b + 4, s); dot(th.leaf[i % 3], a, b, s); r(th.speck, a - 4, b - 4, 4, 2);
+    }
+    if (up) { for (let a = 0; a < T; a += 8) dot(th.top, px + a + 4, py + 6 + even(4), 6); for (let a = 2; a < T; a += 10) r(th.tip, px + a + even(4), py + 2 + even(4), 4, 2); }
+    if (dn) { r('#5a3424', px, py + T - 14, T, 14); r('#8d5a39', px, py + T - 14, T, 4); r('#b98054', px, py + T - 14, T, 2); for (let a = 4; a < T; a += 16) { r('#3a1f16', px + a, py + T - 10, 2, 10); r('#7a4a30', px + a + 2, py + T - 10, 2, 10); } r('#2a150f', px, py + T - 2, T, 2); }
+    if (lf) r(th.speck, px, py, 4, dn ? T - 14 : T);
+    if (rt) r('rgba(0,0,0,.35)', px + T - 6, py, 6, T);
+    g.restore();
+    if (rnd() < 0.09) { const a = px + 10 + even(24), b = py + 8 + even(16), col = th.flower[rnd() * 2 | 0]; for (const [u, v] of [[0, -4], [-4, 0], [4, 0], [0, 4]]) r(col, a + u, b + v, 4, 4); r('#ffb12e', a, b, 4, 4); }
+    if (dn && rnd() < 0.14) lamps.push([px + T / 2, py + T - 14]);
+  }
+  for (let i = 0; i < deco.length; i++) {                                          // кущі-схованки та лід
+    const px = (i % W) * T, py = Math.floor(i / W) * T;
+    if (deco[i] === 'N') {      // кущ-схованка: завжди свіжо-зелений, щоб було видно в кожному світі
+      for (const [a, b, s] of [[10, 14, 11], [38, 14, 11], [8, 32, 10], [40, 32, 10], [24, 8, 11]]) { dot('#0b2a14', px + a, py + b + 2, s + 2); dot('#2fae4a', px + a, py + b, s); dot('#6fe06a', px + a - 2, py + b - 3, s - 6); }
+      dot('#0b2a14', px + 24, py + 28, 11); r('#f4fff0', px + 18, py + 26, 4, 4); r('#f4fff0', px + 28, py + 26, 4, 4);
+    }
+    if (deco[i] === 'I') { r('rgba(150,220,250,.38)', px, py, T, T); for (let k = 0; k < 14; k += 2) { r('rgba(255,255,255,.75)', px + 8 + k, py + 22 - k, 4, 2); r('rgba(255,255,255,.55)', px + 26 + k, py + 40 - k, 2, 2); } }
+  }
+  for (const [x, y] of lamps) {                                                    // паперові ліхтарики
+    r('#1a0e18', x - 2, y - 16, 4, 6); dot('#1a0e18', x, y + 2, 12); dot('#e2402f', x, y + 2, 10); dot('#ff8a3c', x, y + 2, 6); dot('#ffe58a', x - 2, y, 4);
+    r('#ffd35c', x - 8, y - 12, 16, 4); r('#ffd35c', x - 6, y + 12, 12, 4);
+  }
+  const v = g.createRadialGradient(c.width / 2, c.height / 2, c.height * 0.3, c.width / 2, c.height / 2, c.height * 0.75);
+  v.addColorStop(0, 'rgba(10,6,30,0)'); v.addColorStop(1, 'rgba(10,6,30,.45)'); g.fillStyle = v; g.fillRect(0, 0, c.width, c.height);
   return c;
 }
 
 // ---- мережа ----
-let ws = null, code = null, S = null, items = '', you = -1, prev = new Map(), parts = [], mode = 'classic', joinMsg = null;
+// у застосунку з магазину сторінка лежить у телефоні, тому адресу сервера задаємо явно
+const SITE = /^https?:$/.test(location.protocol) && location.hostname !== 'localhost' || location.port ? location.origin : 'https://drones-2026-production.up.railway.app';
+let world = 0, ws = null, code = null, S = null, items = '', you = -1, prev = new Map(), parts = [], mode = 'classic', joinMsg = null;
 const hash = new URLSearchParams(location.hash.slice(1));
 // гра на одного крутиться прямо в телефоні: той самий рушій, що й на сервері, але без мережі
 function localSocket() {
@@ -167,7 +260,7 @@ function localSocket() {
 function connect(first) {
   ws?.close();
   if (first.mode !== 'classic' && !navigator.onLine) return menu('Немає інтернету. Зараз можна грати лише одному.');
-  const sock = ws = first.mode === 'classic' ? localSocket() : new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
+  const sock = ws = first.mode === 'classic' ? localSocket() : new WebSocket(SITE.replace(/^http/, 'ws'));
   joinMsg = first;
   sock.onopen = () => sock.send(JSON.stringify(first));
   sock.onmessage = e => {
@@ -178,30 +271,140 @@ function connect(first) {
       code = m.code; mode = m.mode; S = null; prev.clear(); want = -1; [...$('cross').querySelectorAll('i')].forEach(el => el.classList.remove('on'));
       joinMsg = mode === 'classic' ? first : { t: 'join', code, name: first.name };
       history.replaceState(null, '', location.pathname + (mode === 'classic' ? '' : '#r=' + code));
-      $('menu').style.display = 'none'; $('game').style.display = 'grid'; $('inv').hidden = mode === 'classic';
+      show('game', 'grid'); $('inv').hidden = mode === 'classic'; $('freeze').hidden = mode !== 'classic'; $('peel').hidden = true;
     } else if (m.t === 's') {
-      if (m.maze && m.maze !== walls) { walls = m.maze; back = paint(walls); }
+      if (m.maze && m.maze + m.deco + m.world !== walls + deco + world) { walls = m.maze; deco = m.deco; world = m.world; back = paint(walls, deco, world); }
       if (m.items) items = m.items;
-      for (const [x, y, kind] of m.fx) burst(x * T + 16, y * T + 16, kind);
+      for (const [x, y, kind] of m.fx) burst(x * T + T / 2, y * T + T / 2, kind);
       m.at = performance.now(); S = m; you = m.you; hud();
     }
   };
   sock.onclose = () => { if (sock === ws && code) { banner('Зв’язок втрачено', 'Підключаюся знову…'); setTimeout(() => sock === ws && connect(joinMsg), 1500); } };
 }
+function show(id, how = 'flex') { for (const k of ['menu', 'map', 'm3', 'game']) $(k).style.display = k === id ? how : 'none'; }
 function menu(msg) {
-  $('menu').style.display = 'flex'; $('game').style.display = 'none'; $('err').textContent = msg || '';
+  show('menu'); $('err').textContent = msg || '';
   history.replaceState(null, '', location.pathname); $('enter').hidden = true;
   $('best').textContent = store.get('best') ? 'Рекорд у соло: ' + store.get('best') : '';
 }
 const name = () => { const v = $('nick').value.trim(); store.set('nick', v); $('nick').blur(); return v; };
 $('nick').value = store.get('nick') || '';
-for (const m of ['classic', 'hunt', 'race']) $(m).onclick = () => connect({ t: 'create', mode: m, name: name() });
+for (const m of ['hunt', 'race']) $(m).onclick = () => connect({ t: 'create', mode: m, name: name() });
 menu();
 if (hash.get('r')) { const r = hash.get('r'); $('enter').hidden = false; history.replaceState(null, '', location.pathname + '#r=' + r); $('enter').onclick = () => connect({ t: 'join', code: r, name: name() }); }
-$('exit').onclick = () => { code = null; ws?.send(JSON.stringify({ t: 'leave' })); ws?.close(); menu(); };
+const quit = () => { code = null; ws?.send(JSON.stringify({ t: 'leave' })); ws?.close(); };
+$('exit').onclick = () => { quit(); mode === 'classic' ? openMap() : menu(); };
+
+// ---- пригода: карта рівнів і пазл ----
+const unlocked = () => Math.min(12, Math.max(1, Number(store.get('level')) || 1));
+const pieces = () => new Set((store.get('pieces') || '').split(',').filter(Boolean).map(Number));
+function treasureMap() {                                              // картинка, яку збирають по кусочках
+  const c = make(480, 360), g = c.getContext('2d');
+  const r = (col, x, y, w, h) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+  const disc = (col, x, y, rad) => { g.fillStyle = col; g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill(); };
+  r('#2b6f9e', 0, 0, 480, 360);
+  for (let i = 0; i < 70; i++) r('#5aa6cf', (i * 97) % 470, (i * 53) % 350, 12, 3);
+  for (const [x, y, rad] of [[120, 120, 92], [220, 170, 112], [350, 140, 96], [300, 250, 86], [150, 250, 80]]) disc('#e8cf8e', x, y, rad + 10);
+  for (const [x, y, rad] of [[120, 120, 92], [220, 170, 112], [350, 140, 96], [300, 250, 86], [150, 250, 80]]) disc('#5ea84a', x, y, rad);
+  for (let i = 0; i < 60; i++) { const x = 70 + (i * 139) % 330, y = 60 + (i * 83) % 240; disc('#2f7a3a', x, y, 9); disc('#3f9446', x - 2, y - 3, 6); }
+  for (const [x, y] of [[90, 90], [125, 75], [160, 95]]) { g.fillStyle = '#8a7a6a'; g.beginPath(); g.moveTo(x - 30, y + 30); g.lineTo(x, y - 30); g.lineTo(x + 30, y + 30); g.fill(); r('#fff', x - 6, y - 26, 12, 8); }
+  g.strokeStyle = '#7a2a14'; g.lineWidth = 7; g.setLineDash([14, 10]); g.beginPath(); g.moveTo(75, 300); g.bezierCurveTo(230, 330, 120, 150, 250, 190); g.bezierCurveTo(360, 225, 300, 90, 372, 105); g.stroke(); g.setLineDash([]);
+  g.strokeStyle = '#d61f2f'; g.lineWidth = 12; g.beginPath(); g.moveTo(348, 82); g.lineTo(400, 132); g.moveTo(400, 82); g.lineTo(348, 132); g.stroke();
+  g.imageSmoothingEnabled = false;
+  g.drawImage(MANGO, 318, 130, 128, 128); g.drawImage(slothArt[0].walk[2][0], 20, 232, 110, 110);
+  disc('#f3e2bd', 424, 310, 32); g.fillStyle = '#7a2a14'; g.beginPath(); g.moveTo(424, 282); g.lineTo(434, 310); g.lineTo(414, 310); g.fill(); g.fillStyle = '#2a1606'; g.beginPath(); g.moveTo(424, 338); g.lineTo(434, 310); g.lineTo(414, 310); g.fill();
+  return c;
+}
+let treasure = null;
+function openMap() {
+  show('map'); const have = pieces(), g = $('puzzle').getContext('2d'); treasure ||= treasureMap();
+  g.drawImage(treasure, 0, 0);
+  for (let i = 0; i < 12; i++) {
+    const x = (i % 4) * 120, y = Math.floor(i / 4) * 120;
+    if (!have.has(i + 1)) { g.fillStyle = '#1b1440'; g.fillRect(x, y, 120, 120); g.fillStyle = '#5a5590'; g.font = 'bold 40px monospace'; g.textAlign = 'center'; g.fillText(i + 1, x + 60, y + 74); }
+    g.strokeStyle = 'rgba(255,214,107,.5)'; g.lineWidth = 2; g.strokeRect(x, y, 120, 120);
+  }
+  const done = store.get('done') === '1';
+  $('found').textContent = have.size === 12 && done ? '🏆 Золоте манго знайдено! Клан пишається тобою.' : 'Кусочків: ' + have.size + ' з 12' + (done ? '. Дозбирай решту!' : '');
+  $('levels').replaceChildren(...Array.from({ length: 12 }, (_, i) => {
+    const b = document.createElement('button'), n = i + 1;
+    b.textContent = n + (have.has(n) ? ' 🧩' : ''); b.disabled = n > unlocked(); b.className = n === unlocked() ? '' : 'alt';
+    b.title = THEMES[i / 3 | 0].name; b.onclick = () => connect({ t: 'create', mode: 'classic', name: name(), level: n, have: have.has(n) });
+    return b;
+  }));
+}
+$('classic').onclick = openMap; $('home').onclick = () => menu();
+
+// ---- між рівнями: три в ряд ----
+const FRUIT = [MANGO, BANANA, KIWI, BERRY, COCONUT].map(c => `url(${c.toDataURL()})`);
+let M = null;
+const rand = () => Math.random() * 5 | 0;
+const lines = g => {
+  const hit = new Set();
+  for (let a = 0; a < 6; a++) for (let b = 0; b < 4; b++) for (const [i, s] of [[a * 6 + b, 1], [b * 6 + a, 6]]) if (g[i] === g[i + s] && g[i] === g[i + s * 2]) hit.add(i).add(i + s).add(i + s * 2);
+  return hit;
+};
+const swap = (g, a, b) => [g[a], g[b]] = [g[b], g[a]];
+const near = (a, b) => Math.abs(a % 6 - b % 6) + Math.abs((a / 6 | 0) - (b / 6 | 0)) === 1;
+const movable = g => { for (let i = 0; i < 36; i++) for (const s of [1, 6]) { if (i + s > 35 || !near(i, i + s)) continue; swap(g, i, i + s); const n = lines(g).size; swap(g, i, i + s); if (n) return true; } return false; };
+const fresh = () => { let g; do g = Array.from({ length: 36 }, rand); while (lines(g).size || !movable(g)); return g; };
+function drawBoard(hit) {
+  $('board').childNodes.forEach((el, i) => { el.style.backgroundImage = FRUIT[M.g[i]] || 'none'; el.className = hit?.has(i) ? 'pop' : M.sel === i ? 'sel' : ''; });
+  $('m3info').textContent = 'Фруктів: ' + Math.min(M.got, M.goal) + ' / ' + M.goal + ' · ходів: ' + M.moves;
+}
+function openGate(level, fails = 0) {
+  show('m3'); M = { g: fresh(), got: 0, goal: 24 + level * 2, moves: 14, sel: -1, busy: false, level, fails };
+  $('m3go').hidden = true; $('m3skip').hidden = fails < 2; drawBoard();
+}
+const pause = ms => new Promise(ok => setTimeout(ok, ms));
+async function play(a, b) {
+  const m = M;
+  if (m.busy || m.moves <= 0 || m.got >= m.goal || !near(a, b)) return;
+  m.busy = true; m.sel = -1; swap(m.g, a, b); drawBoard();
+  let hit = lines(m.g);
+  if (!hit.size) { await pause(180); swap(m.g, a, b); drawBoard(); m.busy = false; return; }
+  m.moves--;
+  for (let chain = 0; hit.size; chain++) {
+    drawBoard(hit); tone(420 + chain * 140, 800 + chain * 140, 0.12); await pause(200); if (m !== M) return;
+    m.got += hit.size; for (const i of hit) m.g[i] = -1;
+    for (let x = 0; x < 6; x++) {
+      const col = [0, 1, 2, 3, 4, 5].map(y => m.g[y * 6 + x]).filter(v => v >= 0);
+      while (col.length < 6) col.unshift(rand());
+      col.forEach((v, y) => m.g[y * 6 + x] = v);
+    }
+    drawBoard(); await pause(160); hit = lines(m.g);
+  }
+  if (!movable(m.g)) m.g = fresh();
+  m.busy = false; drawBoard();
+  if (m.got >= m.goal) { $('m3go').hidden = false; $('m3go').textContent = 'Браму відчинено! На рівень ' + (m.level + 1); $('m3skip').hidden = true; }
+  else if (!m.moves) { m.fails++; $('m3go').hidden = false; $('m3go').textContent = 'Ще спроба'; $('m3skip').hidden = m.fails < 2; }
+}
+for (let i = 0; i < 36; i++) $('board').append(document.createElement('i'));
+let from = null;
+$('board').addEventListener('pointerdown', e => {
+  const i = [...$('board').childNodes].indexOf(e.target); if (i < 0 || M.busy) return;
+  e.target.releasePointerCapture?.(e.pointerId);
+  if (M.sel >= 0 && near(M.sel, i)) { play(M.sel, i); return; }
+  M.sel = i; from = { i, x: e.clientX, y: e.clientY }; drawBoard();
+});
+$('board').addEventListener('pointermove', e => {
+  if (!from) return;
+  const dx = e.clientX - from.x, dy = e.clientY - from.y;
+  if (Math.hypot(dx, dy) < 18) return;
+  const to = from.i + (Math.abs(dx) > Math.abs(dy) ? Math.sign(dx) : Math.sign(dy) * 6), a = from.i; from = null;
+  if (to >= 0 && to < 36) play(a, to);
+});
+addEventListener('pointerup', () => from = null);
+const nextLevel = () => { const n = M.level + 1; show('game', 'grid'); ws.send(JSON.stringify({ t: 'next', have: pieces().has(n) })); };
+$('m3go').onclick = () => M.got >= M.goal ? nextLevel() : openGate(M.level, M.fails);
+$('m3skip').onclick = nextLevel;
+$('m3map').onclick = () => { quit(); openMap(); };
+$('go').onclick = () => { if (S.level < 12) openGate(S.level); else { quit(); openMap(); } };
+$('freeze').onclick = () => ws.send(JSON.stringify({ t: 'freeze' }));
+$('peel').onclick = () => ws.send(JSON.stringify({ t: 'banana' }));
 $('again').onclick = () => ws.send(JSON.stringify({ t: 'again' }));
 $('inv').onclick = async () => {
-  const url = location.origin + location.pathname + '#r=' + code;
+  const url = SITE + '/#r=' + code;
   try {
     if (navigator.share) await navigator.share({ title: 'Ніндзя-лінивець', text: 'Заходь грати', url });
     else { await navigator.clipboard.writeText(url); $('inv').textContent = '✔'; setTimeout(() => $('inv').textContent = '👥', 1500); }
@@ -213,11 +416,16 @@ function banner(title, sub, again) {
   if ($('title').textContent !== title) $('title').textContent = title;
   if ($('sub').textContent !== sub) $('sub').textContent = sub;
   $('again').style.display = again ? '' : 'none';
+  $('go').style.display = 'none';
 }
 function hud() {
   const me = S.e.find(e => e[0] === you), role = me ? (me[4] ? 'СТОРОЖ' : 'ЛІНИВЕЦЬ') : '';
   const total = S.score + (S.phase === 'play' || S.phase === 'ready' ? me?.[8] || 0 : 0);
   if (S.mode === 'classic') {
+    if (S.gotPiece) { const have = pieces(); if (!have.has(S.level)) store.set('pieces', [...have.add(S.level)].join()); }
+    if (S.phase === 'won') { if (S.level < 12) { if (unlocked() <= S.level) store.set('level', String(S.level + 1)); } else store.set('done', '1'); }
+    $('bn').textContent = S.bananas; $('peel').hidden = !S.world; $('freeze').classList.toggle('on', S.still);
+    $('hint').textContent = S.still ? '🌿 сховаюсь у наступному кущі' : 'води пальцем у будь-якому напрямку';
     $('h1').textContent = 'Рівень ' + S.level; $('h2').textContent = '❤'.repeat(Math.max(0, S.lives)); $('h3').textContent = '★ ' + total;
     if (total > Number(store.get('best') || 0)) store.set('best', String(total));
   } else if (S.mode === 'hunt') {
@@ -226,7 +434,8 @@ function hud() {
     const top = S.e.filter(e => !e[4]).sort((a, b) => b[8] - a[8])[0];
     $('h1').textContent = '1: ' + top[7] + ' ' + top[8]; $('h2').textContent = '⏱' + S.time; $('h3').textContent = 'Ти ' + (me?.[8] ?? 0);
   }
-  if (S.phase === 'ready') banner(S.mode === 'classic' ? 'Рівень ' + S.level : role === 'СТОРОЖ' ? 'Ти СТОРОЖ: лови!' : 'Ти ЛІНИВЕЦЬ: тікай і їж!', S.mode !== 'classic' ? 'Гравців: ' + S.people : 'Готуйся…');
+  if (S.phase === 'ready') banner(S.mode === 'classic' ? 'Рівень ' + S.level + ': ' + THEMES[S.world].name : role === 'СТОРОЖ' ? 'Ти СТОРОЖ: лови!' : 'Ти ЛІНИВЕЦЬ: тікай і їж!', S.mode !== 'classic' ? 'Гравців: ' + S.people : S.level === 12 ? 'Три рази влуч у Головного з перчиною!' : ['🌿 «Замри» ховає тебе в кущі', '🍌 Кидай шкірку під ноги сторожам', '🧊 На льоду не повернути!', '🌀 Портали перекидають через сад'][S.world]);
+  else if (S.phase === 'won') { banner(S.msg, (S.gotPiece || pieces().has(S.level) ? '🧩 Кусочок карти твій!' : 'Кусочок карти втік: можна перепройти.') + '\nОчки: ' + total); $('go').style.display = ''; $('go').textContent = S.level < 12 ? 'До фруктової брами' : 'Відкрити карту'; }
   else if (S.phase === 'end') banner(S.msg, 'Наступний раунд за мить…');
   else if (S.phase === 'over') banner(S.msg, 'Очки: ' + total + '\nРекорд: ' + store.get('best'), true);
   else $('banner').style.display = 'none';
@@ -245,11 +454,20 @@ function tone(f, to, len, type = 'square', vol = 0.035, delay = 0) {
   o.connect(g).connect(ac.destination); o.start(t); o.stop(t + len);
 }
 function burst(x, y, kind) {
-  const color = ['#ffb224', '#ff2e3f', '#dfe9ff', '#fdf3dc'][kind];
-  for (let i = 0; i < (kind ? 22 : 5); i++) { const a = Math.random() * 7, v = 30 + Math.random() * (kind ? 160 : 60); parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: kind ? 0.7 : 0.3, color }); }
+  const color = ['#ffb224', '#ff2e3f', '#dfe9ff', '#fdf3dc', '#ffd66b', '#ffe14a', '#b9a8ff'][kind];
+  if (kind === 4) pops.push({ x, y, text: '🧩 +300', color: '#ffd66b', life: 1.4 });
+  if (kind === 5) pops.push({ x, y, text: 'ой!', color: '#ffe14a', life: 0.9 });
+  if (kind === 6) pops.push({ x, y, text: 'Заснув!', color: '#b9a8ff', life: 1.2 });
+  for (let i = 0; i < (kind ? 22 : 5); i++) { const a = Math.random() * 7, v = 40 + Math.random() * (kind ? 240 : 90); parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: kind ? 0.7 : 0.3, color }); }
+  if (kind === 1) pops.push({ x, y, text: '+50', color: '#ffd23f', life: 0.9 });
+  if (kind === 2) pops.push({ x, y, text: '+200', color: '#8be9ff', life: 0.9 });
+  if (kind === 3) shake = 14;
   if (kind === 0) tone((nom ^= 1) ? 520 : 660, 900, 0.05);
   else if (kind === 1) [0, 1, 2, 3].forEach(i => tone(300 + i * 160, 500 + i * 160, 0.09, 'square', 0.05, i * 0.07));
   else if (kind === 2) tone(200, 1400, 0.3, 'triangle', 0.08);
+  else if (kind === 4) [0, 1, 2].forEach(i => tone(660 + i * 220, 700 + i * 220, 0.14, 'triangle', 0.08, i * 0.1));
+  else if (kind === 5) tone(900, 150, 0.25, 'triangle', 0.07);
+  else if (kind === 6) tone(300, 120, 0.4, 'triangle', 0.06);
   else tone(500, 60, 0.5, 'sawtooth', 0.07);
 }
 
@@ -271,54 +489,86 @@ function ahead(x, y, dir, d, next) {
 }
 
 // ---- кадр ----
-let last = performance.now();
+let last = performance.now(), pops = [], shake = 0;
 function draw(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   requestAnimationFrame(draw);
   if (!S || !back) return;
   ctx.imageSmoothingEnabled = false;
+  shake = Math.max(0, shake - dt * 30);
+  ctx.setTransform(1, 0, 0, 1, Math.round((Math.random() - 0.5) * shake), Math.round((Math.random() - 0.5) * shake));
   ctx.drawImage(back, 0, 0);
-  ctx.globalCompositeOperation = 'lighter';                         // тепле світло ліхтарів
+  ctx.globalCompositeOperation = 'lighter';
   for (const [x, y] of lamps) {
-    const R = 46 + Math.sin(now / 260 + x) * 3, g = ctx.createRadialGradient(x, y, 2, x, y, R);
-    g.addColorStop(0, 'rgba(255,170,60,.28)'); g.addColorStop(1, 'rgba(255,170,60,0)');
+    const R = 84 + Math.sin(now / 240 + x) * 5, g = ctx.createRadialGradient(x, y, 4, x, y, R);
+    g.addColorStop(0, 'rgba(255,160,60,.34)'); g.addColorStop(1, 'rgba(255,140,40,0)');
     ctx.fillStyle = g; ctx.fillRect(x - R, y - R, R * 2, R * 2);
   }
   ctx.globalCompositeOperation = 'source-over';
+  const glow = (x, y, rad, color) => { const g = ctx.createRadialGradient(x, y, 2, x, y, rad); g.addColorStop(0, color); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2); };
   for (let i = 0; i < items.length; i++) {
-    const x = (i % W) * T, y = Math.floor(i / W) * T;
-    if (items[i] === '.') ctx.drawImage(MANGO, x + 6, y + 5 + Math.round(Math.sin(now / 300 + i)) * 1, 20, 20);
-    if (items[i] === 'P') { const s = 36 + Math.round(Math.sin(now / 150)) * 4; ctx.fillStyle = 'rgba(255,60,70,.3)'; ctx.beginPath(); ctx.arc(x + 16, y + 16, s / 2, 0, 7); ctx.fill(); ctx.drawImage(PEPPER, x + 16 - s / 2, y + 16 - s / 2, s, s); }
+    const x = (i % W) * T + T / 2, y = Math.floor(i / W) * T + T / 2;
+    if (items[i] === 'B') ctx.drawImage(BANANA, x - 20, y - 20, 40, 40);
+    if (items[i] === '.') { const b = Math.round(Math.sin(now / 320 + i) * 2); ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(x, y + 12, 8, 3, 0, 0, 7); ctx.fill(); ctx.drawImage(MANGO, x - 16, y - 18 + b, 32, 32); }
+    if (items[i] === 'P') { glow(x, y, 40 + Math.sin(now / 130) * 6, 'rgba(255,70,60,.75)'); const s = 52 + Math.round(Math.sin(now / 160) * 4); ctx.drawImage(PEPPER, x - s / 2, y - s / 2, s, s); }
+  }
+  for (const i of S.peels) ctx.drawImage(BANANA, (i % W) * T + 6, Math.floor(i / W) * T + 8, 36, 36);
+  for (let i = 0; i < deco.length; i++) if (deco[i] === 'O') {
+    const x = (i % W) * T + T / 2, y = Math.floor(i / W) * T + T / 2; glow(x, y, 44, 'rgba(150,110,255,.8)');
+    for (let k = 0; k < 8; k++) { const a = now / 250 + k * 0.785, d = 8 + (k % 3) * 6; ctx.fillStyle = k % 2 ? '#e8dcff' : '#9a6cff'; ctx.fillRect(x + Math.cos(a) * d - 3, y + Math.sin(a) * d - 3, 6, 6); }
+  }
+  if (S.piece) {
+    const x = S.piece[0] * T + T / 2, y = S.piece[1] * T + T / 2 + Math.sin(now / 150) * 4; glow(x, y, 52, 'rgba(255,220,90,.85)');
+    ctx.font = '34px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('🧩', x, y); ctx.textBaseline = 'alphabetic';
   }
   const late = S.phase === 'play' ? Math.min(0.2, (now - S.at) / 1000) : 0;
-  for (const [id, rx, ry, dir, kind, color, flag, label, , speed] of S.e) {
-    if (flag === 2) continue;
+  const list = S.e.filter(e => e[6] !== 2).sort((a, b) => a[2] - b[2]);      // нижчі перекривають вищих
+  for (const [id, rx, ry, dir, kind, color, flag, label, , speed, boss] of list) {
     const [sx, sy] = ahead(rx, ry, dir, speed * late, id === you ? want : -1);
     let p = prev.get(id);
-    const tx = sx * T + 16, ty = sy * T + 16;
-    if (!p || Math.hypot(p.x - tx, p.y - ty) > 70) prev.set(id, p = { x: tx, y: ty, flip: false });
+    const tx = sx * T + T / 2, ty = sy * T + T / 2;
+    if (!p || Math.hypot(p.x - tx, p.y - ty) > T * 2) prev.set(id, p = { x: tx, y: ty, flip: false, face: 2, step: 0 });
     const k = Math.min(1, dt * 22); p.x += (tx - p.x) * k; p.y += (ty - p.y) * k;
-    if (dir === 1) p.flip = false; if (dir === 3) p.flip = true;
-    const step = dir >= 0 && S.phase === 'play' ? Math.floor(now / 130) % 2 : 0;
-    const art = !kind ? slothArt[color][dir === 0 ? 1 : 0][step] : S.scared ? scaredArt[Math.floor(now / 200) % 2] : guardArt[color][step];
+    const moving = dir >= 0 && S.phase === 'play';
+    if (dir >= 0) { p.face = dir === 0 ? 0 : dir === 2 ? 2 : 1; p.flip = dir === 3; }
+    if (moving) p.step += dt * 11; else p.step = 0;
+    const f = Math.floor(p.step) % 4, scared = kind && S.scared;
+    const art = scared ? scaredArt[Math.floor(now / 220) % 2][f] : kind ? guardArt[color][p.face][f]
+      : !moving && p.face === 2 && now % 3200 < 160 ? slothArt[color].blink : slothArt[color].walk[p.face][f];
     const x = Math.round(p.x), y = Math.round(p.y);
-    ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.beginPath(); ctx.ellipse(x, y + 15, 13, 5, 0, 0, 7); ctx.fill();
-    if (kind && !S.scared && dir >= 0) {                             // промінь ліхтарика
-      const a = [-Math.PI / 2, 0, Math.PI / 2, Math.PI][dir];
-      ctx.fillStyle = 'rgba(255,240,170,.16)'; ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, 62, a - 0.42, a + 0.42); ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.beginPath(); ctx.ellipse(x, y + 22, 19, 7, 0, 0, 7); ctx.fill();
+    if (kind && !scared) {                                            // промінь ліхтарика
+      const a = [-Math.PI / 2, 0, Math.PI / 2, Math.PI][dir >= 0 ? dir : 2];
+      const g = ctx.createRadialGradient(x, y, 6, x, y, 110); g.addColorStop(0, 'rgba(255,244,180,.34)'); g.addColorStop(1, 'rgba(255,244,180,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, 110, a - 0.45, a + 0.45); ctx.fill();
     }
-    if (!kind && flag === 1) { ctx.fillStyle = `rgba(255,${120 + Math.sin(now / 70) * 80 | 0},40,.4)`; ctx.beginPath(); ctx.arc(x, y, 23, 0, 7); ctx.fill(); }
-    ctx.save(); ctx.translate(x, y - 3); if (p.flip) ctx.scale(-1, 1); ctx.drawImage(art, -21, -22, 42, 42); ctx.restore();
-    const human = !label.endsWith('(бот)') && S.mode !== 'classic';
-    if (id === you) { const b = Math.round(Math.sin(now / 160) * 3); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(x - 7, y - 30 + b); ctx.lineTo(x + 7, y - 30 + b); ctx.lineTo(x, y - 21 + b); ctx.fill(); }
-    else if (human) { ctx.font = 'bold 13px monospace'; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = '#000'; ctx.strokeText(label, x, y - 22); ctx.fillStyle = '#fff'; ctx.fillText(label, x, y - 22); }
+    if (!kind && flag === 1) {                                        // перець: полум’я за спиною
+      glow(x, y, 46, 'rgba(255,120,30,.7)');
+      if (Math.random() < 0.7) parts.push({ x: x + (Math.random() - 0.5) * 28, y: y + 10, vx: (Math.random() - 0.5) * 30, vy: -40 - Math.random() * 50, life: 0.4, size: 8, color: Math.random() < 0.5 ? '#ffd23f' : '#ff5a1f' });
+    }
+    if (moving && Math.random() < dt * 8) parts.push({ x, y: y + 22, vx: (Math.random() - 0.5) * 30, vy: -8, life: 0.35, size: 6, color: 'rgba(190,180,230,.5)' });
+    const size = boss ? 104 : 72;
+    ctx.save(); ctx.translate(x, y + 25 - size / 2); if (p.flip) ctx.scale(-1, 1); ctx.globalAlpha = flag === 3 ? 0.45 : 1; ctx.drawImage(art, -size / 2, -size / 2, size, size); ctx.restore();
+    if (flag === 3) {                                                  // у кущі: листя та шкала сну
+      for (const [a, b] of [[-20, 8], [0, 16], [20, 8], [-12, 20], [12, 20]]) { ctx.fillStyle = THEMES[world].leaf[1]; ctx.beginPath(); ctx.arc(x + a, y + b, 11, 0, 7); ctx.fill(); ctx.fillStyle = THEMES[world].tip; ctx.fillRect(x + a - 4, y + b - 7, 5, 3); }
+      ctx.fillStyle = '#140a1e'; ctx.fillRect(x - 24, y - 46, 48, 10); ctx.fillStyle = '#b9a8ff'; ctx.fillRect(x - 22, y - 44, 44 * S.nap, 6);
+    }
+    if (flag === 4) { ctx.font = 'bold 26px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('💫', x + Math.sin(now / 100) * 8, y - 34); }
+    if (boss) { ctx.font = 'bold 22px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('❤'.repeat(boss), x, y - 62); ctx.fillStyle = '#ff4d5e'; ctx.fillText('❤'.repeat(boss), x, y - 62); }
+    ctx.font = 'bold 18px monospace'; ctx.textAlign = 'center'; ctx.lineWidth = 5; ctx.strokeStyle = '#140a1e';
+    if (id === you) { const b = Math.round(Math.sin(now / 160) * 3); ctx.beginPath(); ctx.moveTo(x - 11, y - 58 + b); ctx.lineTo(x + 11, y - 58 + b); ctx.lineTo(x, y - 45 + b); ctx.closePath(); ctx.stroke(); ctx.fillStyle = '#ffe066'; ctx.fill(); }
+    else if (!label.endsWith('(бот)') && S.mode !== 'classic') { ctx.strokeText(label, x, y - 48); ctx.fillStyle = '#fff'; ctx.fillText(label, x, y - 48); }
   }
   parts = parts.filter(p => (p.life -= dt) > 0);
-  for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; ctx.fillStyle = p.color; ctx.fillRect(p.x - 2, p.y - 2, 5, 5); }
-  for (let i = 0; i < 16; i++) {                                     // світлячки
-    const x = (i * 137 + now / 40 * (i % 3 - 1) + Math.sin(now / 900 + i) * 30 + 6080) % 608, y = (i * 211 + Math.cos(now / 1100 + i) * 40 + 672) % 672;
-    ctx.fillStyle = `rgba(200,255,140,${0.35 + 0.35 * Math.sin(now / 300 + i * 2)})`; ctx.fillRect(x, y, 3, 3);
+  for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; const s = p.size || 7; ctx.fillStyle = p.color; ctx.fillRect(Math.round(p.x - s / 2), Math.round(p.y - s / 2), s, s); }
+  pops = pops.filter(p => (p.life -= dt) > 0);
+  for (const p of pops) { p.y -= 40 * dt; ctx.font = 'bold 30px monospace'; ctx.textAlign = 'center'; ctx.lineWidth = 6; ctx.strokeStyle = '#140a1e'; ctx.strokeText(p.text, p.x, p.y); ctx.fillStyle = p.color; ctx.fillText(p.text, p.x, p.y); }
+  for (let i = 0; i < 18; i++) {                                      // світлячки
+    const x = (i * 137 + now / 40 * (i % 3 - 1) + Math.sin(now / 900 + i) * 40 + 7200) % (W * T), y = (i * 211 + Math.cos(now / 1100 + i) * 50 + H * T) % (H * T);
+    const a = 0.4 + 0.4 * Math.sin(now / 300 + i * 2);
+    ctx.fillStyle = `rgba(190,255,120,${a * 0.25})`; ctx.fillRect(x - 4, y - 4, 12, 12); ctx.fillStyle = `rgba(230,255,170,${a})`; ctx.fillRect(x, y, 4, 4);
   }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
 }
 requestAnimationFrame(draw);
 
@@ -344,6 +594,7 @@ zone.addEventListener('pointermove', e => {
 });
 for (const t of ['pointerup', 'pointercancel']) zone.addEventListener(t, () => pid = null);
 const KEYS = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3, KeyW: 0, KeyD: 1, KeyS: 2, KeyA: 3 };
+addEventListener('keydown', e => { if (mode === 'classic' && ws?.readyState === 1 && e.target.tagName !== 'INPUT') { if (e.code === 'Space') { e.preventDefault(); $('freeze').click(); } if (e.code === 'KeyB') $('peel').click(); } });
 addEventListener('keydown', e => { if (e.code in KEYS && e.target.tagName !== 'INPUT') { e.preventDefault(); want = -1; turn(KEYS[e.code]); } });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 for (const t of ['gesturestart', 'dblclick', 'contextmenu']) document.addEventListener(t, e => e.preventDefault(), { passive: false });
