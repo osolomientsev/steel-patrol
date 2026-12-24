@@ -72,7 +72,6 @@ canvas{width:100%;height:100%;display:block;image-rendering:pixelated;background
   <input id="nick" maxlength="10" placeholder="Ваш нікнейм" autocomplete="off" autocapitalize="off" spellcheck="false">
   <div id="colors" role="group" aria-label="Колір танка"></div>
   <button id="lobby">Загальна арена: бій триває</button>
-  <button id="watch" class="alt">Дивитися бій</button>
   <div id="level">
     <button type="button" data-hard="0">Легкий</button><button type="button" data-hard="1">Складний</button>
   </div>
@@ -144,7 +143,8 @@ function connect(first) {
     } else if (m.t === 'key') { key = m.key; invite(); }
     else if (m.t === 'pong') ping = Math.round(performance.now() - m.at);
     else if (m.t === 's') {
-      if (m.n % 3 === 0) ws.send(JSON.stringify({ t: 'ack', n: m.n }));
+      // подтверждаем не по номеру кадра, а по тому, сколько прошло: иначе после сбоя связи можно застрять на 1 кадре в секунду
+      if (Math.abs(m.n - acked) >= 3) { acked = m.n; ws.send(JSON.stringify({ t: 'ack', n: m.n })); }
       const before = S;
       S = m;
       if (flipped()) flip(m);
@@ -172,7 +172,7 @@ function showMenu(msg) {
   $('enter').hidden = true;
   S = null; watching = false; $('game').classList.remove('watch');
 }
-const MENU_IDS = ['solo', 'coop', 'duel', 'arena', 'level', 'levelTip', 'lobby', 'watch'];
+const MENU_IDS = ['solo', 'coop', 'duel', 'arena', 'level', 'levelTip', 'lobby'];
 let color = Number(store.get('color') || 0) % COLORS.length || 0;
 COLORS.forEach((c, i) => {
   const b = document.createElement('button');
@@ -206,8 +206,9 @@ $('nick').value = store.get('nick') || '';
 $('nick').onchange = () => store.set('nick', $('nick').value.trim());
 const nickValue = () => $('nick').value.trim();
 const joinLobby = () => ({ t: 'join', code: 'MAIN', token: store.get('tok:MAIN'), name: nickValue(), color });
-$('lobby').onclick = () => { store.set('nick', nickValue()); $('nick').blur(); connect(joinLobby()); };
-$('watch').onclick = () => connect({ t: 'watch' });
+// на загальну арену спершу заходять глядачем, а вже потім тиснуть «Грати»
+const watchLobby = () => { store.set('nick', nickValue()); $('nick').blur(); connect({ t: 'watch' }); };
+$('lobby').onclick = watchLobby;
 $('follow').onclick = () => ws.send(JSON.stringify({ t: 'follow' }));
 $('play').onclick = () => ws.send(JSON.stringify({ ...joinLobby(), v: PROTO, desktop: DESKTOP }));
 function exit() {
@@ -222,7 +223,8 @@ function joinInvited() {
   connect({ t: 'join', code: invited, token: store.get('tok:' + invited), key: hash.get('k'), name: nickValue(), color });
 }
 // по приглашению без сохранённого ника сначала спрашиваем его
-if (invited && (nickValue() || store.get('tok:' + invited))) joinInvited();
+if (invited === 'MAIN') connect({ t: 'watch' });
+else if (invited && (nickValue() || store.get('tok:' + invited))) joinInvited();
 else if (invited) {
   for (const id of MENU_IDS) $(id).style.display = 'none';
   $('enter').hidden = false; $('enter').onclick = joinInvited;
@@ -355,7 +357,7 @@ function arenaOverlay(now, cx, cy) {
 }
 
 // ---- свои 8-битные звуки ----
-let ac = null, shells = 0;
+let ac = null, shells = 0, acked = 0;
 addEventListener('pointerdown', unlock); addEventListener('keydown', unlock);
 function unlock() { try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch {} }
 // вимкнений звук запам'ятовується на цьому пристрої

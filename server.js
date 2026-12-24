@@ -462,7 +462,7 @@ class Room {
     for (const [p, i] of views) {
       if (p?.ws?.readyState !== 1) continue;
       const behind = n - p.ack > 20 || p.ws.bufferedAmount > 4096;
-      if (behind && n - p.last < 30) { p.lag = true; continue; }   // отставшему хватит кадра в секунду
+      if (behind && n - p.last < 31) { p.lag = true; continue; }   // отставшему хватит кадра в секунду (31, а не 30: чтобы попадались номера, кратные трём)
       const full = !!p.lag, id = (this.perPlayer ? (i < 0 ? 'w' + v++ : i) : '') + ':' + full;
       if (!cache.has(id)) cache.set(id, JSON.stringify({ ...this.snapshot(full, i, i < 0 ? p : null), n }));
       p.ws.send(cache.get(id));
