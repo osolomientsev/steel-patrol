@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Ніндзя-лінивець</title>
+<meta name="apple-mobile-web-app-title" content="Лінивець">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/icon.png">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 html,body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none;touch-action:none;background:linear-gradient(#1b1440,#0b0a1e 60%,#070612);color:#fdf3dc;font-family:ui-monospace,Menlo,Consolas,monospace}
@@ -41,7 +44,7 @@ button.alt{background:linear-gradient(#5a5590,#37326a 60%,#2a2554);color:#fdf3dc
   <canvas id="hero" width="32" height="32"></canvas>
   <h1>НІНДЗЯ<br>ЛІНИВЕЦЬ</h1>
   <input id="nick" maxlength="10" placeholder="Твоє ім’я" autocomplete="off" spellcheck="false">
-  <button id="classic">🥭 Один: рівні та рекорд</button>
+  <button id="classic">🥭 Один (і без інтернету)</button>
   <button id="hunt">🔦 Погоня: друг за сторожа</button>
   <button id="race">🏁 Гонка за манго</button>
   <button id="enter" hidden>Увійти до друга</button>
@@ -54,6 +57,7 @@ button.alt{background:linear-gradient(#5a5590,#37326a 60%,#2a2554);color:#fdf3dc
   <div id="screen"><canvas id="cv" width="608" height="672"></canvas><div id="banner"><span id="title"></span><span id="sub"></span><button id="again">Ще раз</button></div></div>
   <div id="pad"><div id="cross"><i>▲</i><i>▶</i><i>▼</i><i>◀</i><b></b></div><div id="hint">води пальцем у будь-якому напрямку</div></div>
 </div>
+<script src="/engine.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const ctx = $('cv').getContext('2d');
@@ -152,9 +156,18 @@ function paint(maze) {
 // ---- мережа ----
 let ws = null, code = null, S = null, items = '', you = -1, prev = new Map(), parts = [], mode = 'classic', joinMsg = null;
 const hash = new URLSearchParams(location.hash.slice(1));
+// гра на одного крутиться прямо в телефоні: той самий рушій, що й на сервері, але без мережі
+function localSocket() {
+  const on = {};
+  const sock = { readyState: 1, send: d => on.message(d), close() { this.readyState = 3; on.close?.(); } };
+  Engine.connection({ local: true, readyState: 1, bufferedAmount: 0, on: (e, f) => on[e] = f, send: d => sock.onmessage?.({ data: d }) });
+  setTimeout(() => sock.onopen?.(), 0);
+  return sock;
+}
 function connect(first) {
   ws?.close();
-  const sock = ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
+  if (first.mode !== 'classic' && !navigator.onLine) return menu('Немає інтернету. Зараз можна грати лише одному.');
+  const sock = ws = first.mode === 'classic' ? localSocket() : new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
   joinMsg = first;
   sock.onopen = () => sock.send(JSON.stringify(first));
   sock.onmessage = e => {
@@ -170,7 +183,7 @@ function connect(first) {
       if (m.maze && m.maze !== walls) { walls = m.maze; back = paint(walls); }
       if (m.items) items = m.items;
       for (const [x, y, kind] of m.fx) burst(x * T + 16, y * T + 16, kind);
-      S = m; you = m.you; hud();
+      m.at = performance.now(); S = m; you = m.you; hud();
     }
   };
   sock.onclose = () => { if (sock === ws && code) { banner('Зв’язок втрачено', 'Підключаюся знову…'); setTimeout(() => sock === ws && connect(joinMsg), 1500); } };
@@ -240,6 +253,23 @@ function burst(x, y, kind) {
   else tone(500, 60, 0.5, 'sawtooth', 0.07);
 }
 
+// ---- передбачення: де боєць зараз, поки нове повідомлення ще в дорозі ----
+const STEP = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+function ahead(x, y, dir, d, next) {
+  const open = k => walls[(Math.round(y) + STEP[k][1]) * W + Math.round(x) + STEP[k][0]] === '0';
+  for (let i = 0; i < 4 && dir >= 0 && d > 0; i++) {
+    const [a, b] = STEP[dir], c = a ? x : y;
+    if (Math.abs(c - Math.round(c)) < 0.02) {                       // на розвилці
+      x = Math.round(x); y = Math.round(y);
+      if (next >= 0 && open(next)) dir = next; else if (!open(dir)) break;
+    }
+    const [u, v] = STEP[dir], p = u ? x : y;
+    const gap = Math.abs((u + v > 0 ? Math.floor(p + 0.02) + 1 : Math.ceil(p - 0.02) - 1) - p);
+    const go = Math.min(d, gap); x += u * go; y += v * go; d -= go;
+  }
+  return [x, y];
+}
+
 // ---- кадр ----
 let last = performance.now();
 function draw(now) {
@@ -260,8 +290,10 @@ function draw(now) {
     if (items[i] === '.') ctx.drawImage(MANGO, x + 6, y + 5 + Math.round(Math.sin(now / 300 + i)) * 1, 20, 20);
     if (items[i] === 'P') { const s = 36 + Math.round(Math.sin(now / 150)) * 4; ctx.fillStyle = 'rgba(255,60,70,.3)'; ctx.beginPath(); ctx.arc(x + 16, y + 16, s / 2, 0, 7); ctx.fill(); ctx.drawImage(PEPPER, x + 16 - s / 2, y + 16 - s / 2, s, s); }
   }
-  for (const [id, sx, sy, dir, kind, color, flag, label] of S.e) {
+  const late = S.phase === 'play' ? Math.min(0.2, (now - S.at) / 1000) : 0;
+  for (const [id, rx, ry, dir, kind, color, flag, label, , speed] of S.e) {
     if (flag === 2) continue;
+    const [sx, sy] = ahead(rx, ry, dir, speed * late, id === you ? want : -1);
     let p = prev.get(id);
     const tx = sx * T + 16, ty = sy * T + 16;
     if (!p || Math.hypot(p.x - tx, p.y - ty) > 70) prev.set(id, p = { x: tx, y: ty, flip: false });
@@ -313,6 +345,7 @@ zone.addEventListener('pointermove', e => {
 for (const t of ['pointerup', 'pointercancel']) zone.addEventListener(t, () => pid = null);
 const KEYS = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3, KeyW: 0, KeyD: 1, KeyS: 2, KeyA: 3 };
 addEventListener('keydown', e => { if (e.code in KEYS && e.target.tagName !== 'INPUT') { e.preventDefault(); want = -1; turn(KEYS[e.code]); } });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 for (const t of ['gesturestart', 'dblclick', 'contextmenu']) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 $('pad').addEventListener('touchstart', e => e.preventDefault(), { passive: false });
 $('screen').addEventListener('touchmove', e => e.preventDefault(), { passive: false });

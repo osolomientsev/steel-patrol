@@ -154,6 +154,7 @@ function tick(r) {
     e.power = Math.max(0, e.power - DT);
     let speed = e.kind ? (r.mode === 'classic' ? Math.min(5, 3.7 + r.level * 0.2) : e.human ? 4.7 : 4.3) : 5.1;
     if (e.kind && r.ents.some(o => !o.kind && o.power > 0)) speed = 3;
+    e.speed = speed;
     move(r, e, speed);
   }
   const sloths = r.ents.filter(e => !e.kind);
@@ -185,18 +186,22 @@ function tick(r) {
 }
 
 function snapshot(r) {
-  const full = r.sent !== r.ver;
+  const full = r.sent !== r.ver, fresh = r.sentMaze !== r.maze;
   const s = { t: 's', phase: r.phase, mode: r.mode, msg: r.msg, time: Math.max(0, Math.ceil(r.time)), level: r.level, lives: r.lives, got: r.got, goal: r.goal, people: r.humans.length, fx: r.fx,
-    e: r.ents.map(e => [e.id, ...pos(e).map(v => Math.round(v * 100) / 100), e.dir, e.kind, e.color, e.out ? 2 : e.power > 0 ? 1 : 0, e.name, e.pts]),
+    e: r.ents.map(e => [e.id, ...pos(e).map(v => Math.round(v * 100) / 100), e.dir, e.kind, e.color, e.out ? 2 : e.power > 0 ? 1 : 0, e.name, e.pts, e.speed || 0]),
     scared: r.ents.some(e => !e.kind && e.power > 0) };
-  if (full) { s.items = r.items.join(''); s.maze = r.maze.flat().join(''); r.sent = r.ver; }
+  if (full) { s.items = r.items.join(''); r.sent = r.ver; }
+  if (fresh) { s.maze = r.maze.flat().join(''); r.sentMaze = r.maze; }        // лабіринт лише раз на рівень
   return s;
 }
 const send = (ws, m) => ws.readyState === 1 && ws.bufferedAmount < 30000 && ws.send(JSON.stringify(m));
 
 setInterval(() => {
+  if (typeof document !== 'undefined' && document.hidden) return;        // у телефоні: згорнув, і гра на паузі
   for (const r of rooms.values()) {
     tick(r);
+    // по мережі досить 10 разів на секунду: рух між повідомленнями телефон домальовує сам
+    if (!r.local && (r.frame = (r.frame || 0) + 1) % 3) continue;
     const m = snapshot(r);
     for (const h of r.humans) { send(h.ws, { ...m, you: h.ent?.id ?? -1, score: h.score }); }
     r.fx = [];
@@ -224,7 +229,7 @@ function connection(ws) {
       if (m.t === 'join' && (!r || r.mode === 'classic' || r.humans.length >= 4)) return send(ws, { t: 'error', msg: r ? 'Кімната повна' : 'Кімнату вже закрито' });
       if (!r) {
         if (rooms.size >= 100) return send(ws, { t: 'error', msg: 'Забагато кімнат, спробуй пізніше' });
-        r = { code: code(), mode: ['classic', 'hunt', 'race'].includes(m.mode) ? m.mode : 'classic', humans: [me], level: 1, round: 0, lives: 3, ver: 0, fx: [] };
+        r = { local: !!ws.local, code: code(), mode: ['classic', 'hunt', 'race'].includes(m.mode) ? m.mode : 'classic', humans: [me], level: 1, round: 0, lives: 3, ver: 0, fx: [] };
         setup(r); rooms.set(r.code, r);
       } else {
         r.humans.push(me);
@@ -234,7 +239,7 @@ function connection(ws) {
       }
       room = r;
       send(ws, { t: 'joined', code: r.code, mode: r.mode });
-      r.ver++;
+      r.ver++; r.sentMaze = null;
     } else if (m.t === 'd' && me?.ent && [0, 1, 2, 3].includes(m.d)) me.ent.want = m.d;
     else if (m.t === 'again' && room?.phase === 'over') { room.level = 1; room.lives = 3; me.score = 0; setup(room); }
     else if (m.t === 'leave') leave();

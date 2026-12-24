@@ -1,0 +1,2 @@
+{ "name": "Ніндзя-лінивець", "short_name": "Лінивець", "start_url": "/", "display": "standalone", "background_color": "#0b0a1e", "theme_color": "#1b1440",
+  "icons": [{ "src": "/icon.png", "sizes": "512x512", "type": "image/png" }] }
