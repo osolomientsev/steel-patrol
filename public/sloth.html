@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Ніндзя-лінивець</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+html,body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none;touch-action:none;background:linear-gradient(#1b1440,#0b0a1e 60%,#070612);color:#fdf3dc;font-family:ui-monospace,Menlo,Consolas,monospace}
+button,input{font:inherit;color:inherit}
+button{border:2px solid #2a1606;border-radius:6px;background:linear-gradient(#ffd66b,#f59a23 55%,#c96a10);color:#2a1606;font-weight:800;padding:11px;width:min(300px,100%);box-shadow:inset 0 2px 0 rgba(255,255,255,.55),inset 0 -3px 0 rgba(0,0,0,.25),0 4px 0 #2a1606}
+button.alt{background:linear-gradient(#5a5590,#37326a 60%,#2a2554);color:#fdf3dc}
+#menu{position:fixed;inset:0;touch-action:pan-y;overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:12px;padding:20px;text-align:center}
+#menu h1{font-size:30px;line-height:1.05;letter-spacing:1px;color:#ffd66b;text-shadow:2px 2px 0 #c96a10,4px 4px 0 #6b2a08,6px 6px 0 #1a0802}
+#hero{width:128px;height:128px;image-rendering:pixelated}
+#nick{width:min(300px,100%);padding:10px;text-align:center;font-size:16px;background:#14102e;border:2px solid #5a5590;border-radius:6px;user-select:text;-webkit-user-select:text;touch-action:manipulation}
+.tip{font-size:12px;opacity:.75;max-width:320px;line-height:1.5}
+#err{color:#ff8a7a;min-height:1em}
+#game{position:fixed;inset:0;display:none;grid-template:"hud" auto "screen" auto "pad" 1fr / 1fr;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#hud{grid-area:hud;display:flex;justify-content:space-between;align-items:center;gap:6px;padding:6px 8px;font-size:13px;white-space:nowrap}
+#hud button{width:auto;padding:4px 10px;box-shadow:none}
+#screen{grid-area:screen;position:relative;justify-self:center;width:min(100vw,62vh);width:min(100vw,62dvh);aspect-ratio:19/21}
+#cv{width:100%;height:100%;display:block;image-rendering:pixelated}
+#banner{position:absolute;left:8%;right:8%;top:40%;padding:14px;text-align:center;background:rgba(20,16,46,.92);border:3px solid #ffd66b;border-radius:8px;box-shadow:0 0 0 3px #2a1606;font-weight:800;display:none;flex-direction:column;align-items:center;gap:10px}
+#sub{font-weight:400;font-size:12px;white-space:pre-line}
+#pad{grid-area:pad;position:relative;touch-action:none;min-height:0}
+#cross{position:absolute;left:50%;top:50%;width:132px;height:132px;margin:-66px 0 0 -66px;pointer-events:none}
+#cross i{position:absolute;width:44px;height:44px;background:linear-gradient(#5a5590,#2a2554);border:2px solid #100c28;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:18px}
+#cross i.on{background:linear-gradient(#ffd66b,#c96a10);color:#2a1606}
+#cross i:nth-child(1){left:44px;top:0;border-radius:8px 8px 0 0}
+#cross i:nth-child(2){left:88px;top:44px;border-radius:0 8px 8px 0}
+#cross i:nth-child(3){left:44px;top:88px;border-radius:0 0 8px 8px}
+#cross i:nth-child(4){left:0;top:44px;border-radius:8px 0 0 8px}
+#cross b{position:absolute;left:44px;top:44px;width:44px;height:44px;background:#37326a}
+#hint{position:absolute;left:0;right:0;bottom:4px;text-align:center;font-size:11px;opacity:.5;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="menu">
+  <canvas id="hero" width="32" height="32"></canvas>
+  <h1>НІНДЗЯ<br>ЛІНИВЕЦЬ</h1>
+  <input id="nick" maxlength="10" placeholder="Твоє ім’я" autocomplete="off" spellcheck="false">
+  <button id="classic">🥭 Один: рівні та рекорд</button>
+  <button id="hunt">🔦 Погоня: друг за сторожа</button>
+  <button id="race">🏁 Гонка за манго</button>
+  <button id="enter" hidden>Увійти до друга</button>
+  <p class="tip">Збирай манго й не попадись сторожам. З’їв перчину 🌶️, і вже вони тікають від тебе.<br>У «Погоні» та «Гонці» клич друзів посиланням, порожні місця займають боти.</p>
+  <p class="tip" id="best"></p>
+  <div id="err"></div>
+</div>
+<div id="game">
+  <div id="hud"><button id="exit" class="alt" aria-label="Меню">☰</button><span id="h1"></span><span id="h2"></span><span id="h3"></span><button id="inv" class="alt">👥</button><button id="mute" class="alt" aria-label="Звук">🔊</button></div>
+  <div id="screen"><canvas id="cv" width="608" height="672"></canvas><div id="banner"><span id="title"></span><span id="sub"></span><button id="again">Ще раз</button></div></div>
+  <div id="pad"><div id="cross"><i>▲</i><i>▶</i><i>▼</i><i>◀</i><b></b></div><div id="hint">води пальцем у будь-якому напрямку</div></div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const ctx = $('cv').getContext('2d');
+const W = 19, H = 21, T = 32;
+const BANDS = ['#ff4d5e', '#37d6ff', '#7dff6b', '#ff7ae0'];
+const UNIFORM = [['#3f6bd8', '#27418c', '#7fa4ff'], ['#8a46c2', '#562a80', '#c084f0'], ['#2f9a78', '#1c614c', '#6fd6b2']];
+const store = { get(k){ try { return localStorage.getItem('sloth:' + k) } catch { return null } }, set(k,v){ try { localStorage.setItem('sloth:' + k, v) } catch {} } };
+
+// ---- піксель-арт 16×16, кожен піксель 2×2 ----
+function sprite(rows, pal) {
+  const c = document.createElement('canvas'); c.width = c.height = 32;
+  const g = c.getContext('2d');
+  rows.forEach((row, y) => [...row].forEach((ch, x) => { if (pal[ch]) { g.fillStyle = pal[ch]; g.fillRect(x * 2, y * 2, 2, 2); } }));
+  return c;
+}
+const SLOTH = [
+  '................',
+  '.....kkkkkk.....',
+  '...kklbbbbbkk...',
+  '..kcccccccccck..',
+  '..kcccccccccck.c',
+  '.klffffffffffdkc',
+  '.klfmmffffmmfdk.',
+  '.kbmmwmffmwmmdk.',
+  '.kbmmkffffkmmdk.',
+  '.kbffffnnffffdk.',
+  '..kbfffkkfffdk..',
+  '.kbkkffffffkkbk.',
+  'kbbk.kddddk.kbbk',
+  'kwk..kbbbbk..kwk',
+  '....kbdkkdbk....',
+  '....kkk..kkk....'];
+const SLOTH_BACK = SLOTH.map((r, y) => y >= 5 && y <= 10 ? r.replace(/[fmwn]/g, 'b').replace(/kk(?=bbbd)/, 'dd') : r);
+const step2 = rows => rows.map((r, y) => y >= 12 ? [...r].reverse().join('') : r).map((r, y) => y === 15 ? '...kkk....kkk...' : r);
+const fur = band => ({ k: '#2b160c', b: '#a8764a', d: '#76492c', l: '#cf9d6a', f: '#f3d9ae', m: '#5a3620', w: '#ffffff', n: '#2b160c', c: band });
+const slothArt = BANDS.map(c => [[sprite(SLOTH, fur(c)), sprite(step2(SLOTH), fur(c))], [sprite(SLOTH_BACK, fur(c)), sprite(step2(SLOTH_BACK), fur(c))]]);
+const GUARD = [
+  '................',
+  '.....kkkkkk.....',
+  '....khuuuuuk....',
+  '...khuuyyuuuk...',
+  '..kkkkkkkkkkkk..',
+  '...kssssssssk...',
+  '...kswkssswksk..',
+  '...ksssssssssk..',
+  '....ksstttssk...',
+  '..kkkuuuuuukkk..',
+  '.khuuuyuuuuuuuk.',
+  '.khkuuuuuuuukuk.',
+  '.ksskuuyuuukssk.',
+  '...kddddddddk...',
+  '...kddk..kddk...',
+  '..kkkk....kkkk..'];
+const guardArt = UNIFORM.map(([u, d, h]) => { const p = { k: '#14102e', u, d, h, y: '#ffd66b', s: '#f0c39a', w: '#fff', t: '#8a4b32' };
+  return [sprite(GUARD, p), sprite(GUARD.map((r, y) => y >= 14 ? ['....kddkkddk....', '....kkkkkkkk....'][y - 14] : r), p)]; });
+const scaredArt = ['#dfe9ff', '#ffb3b3'].map(u => sprite(GUARD.map((r, y) => y === 6 ? '...kwwksswwksk..' : y === 8 ? '....ksktktksk...' : r), { k: '#14102e', u, d: '#8f9ac4', h: '#fff', y: '#8f9ac4', s: '#b9d4ff', w: '#fff', t: '#14102e' }));
+const MANGO = sprite(['................', '................', '................', '................', '........gg......', '......kkgk......', '.....kyyook.....', '....kywooook....', '....kyooorrk....', '....koooorrk....', '.....koorrk.....', '......kkkk......'], { k: '#4a1c04', y: '#ffe066', o: '#ffa424', r: '#ef5a1c', w: '#fff7c2', g: '#4fd05a' });
+const PEPPER = sprite(['................', '..........gg....', '.........gg.....', '.......kkgkk....', '......krwrrrk...', '......krwrrrk...', '.....krrrrrdk...', '.....krrrrdk....', '....krrrrdk.....', '...krrrddk......', '..krrddkk.......', '..kkkkk.........'], { k: '#3a0508', r: '#ff2e3f', d: '#b30f22', w: '#ffb0b6', g: '#4fd05a' });
+{ const g = $('hero').getContext('2d'); g.drawImage(slothArt[0][0][0], 0, 0); }
+
+// ---- сад-лабіринт: малюється один раз на рівень ----
+let walls = '', back = null, lamps = [];
+function paint(maze) {
+  const c = document.createElement('canvas'); c.width = W * T; c.height = H * T;
+  const g = c.getContext('2d');
+  const r = (col, x, y, w, h) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+  const wall = (x, y) => x < 0 || y < 0 || x >= W || y >= H || maze[y * W + x] === '1';
+  const rnd = (x, y, k) => Math.abs(Math.sin(x * 127.1 + y * 311.7 + k * 74.7) * 43758.5) % 1;
+  lamps = [];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const px = x * T, py = y * T;
+    if (!wall(x, y)) {                                             // бруківка
+      r('#2b2450', px, py, T, T);
+      for (let i = 0; i < 4; i++) { const a = (i % 2) * 16, b = (i >> 1) * 16; r(['#332b5e', '#2f2857', '#382f66'][rnd(x, y, i) * 3 | 0], px + a + 1, py + b + 1, 14, 14); r('rgba(255,255,255,.07)', px + a + 1, py + b + 1, 14, 2); }
+      if (wall(x, y - 1)) r('rgba(0,0,0,.4)', px, py, T, 8);
+      if (wall(x - 1, y)) r('rgba(0,0,0,.25)', px, py, 5, T);
+      continue;
+    }
+    r('#14503c', px, py, T, T);                                    // живопліт
+    for (let i = 0; i < 14; i++) {
+      const a = rnd(x, y, i) * 26 | 0, b = rnd(y, x, i + 9) * 26 | 0;
+      r(['#1d6b47', '#2a8a52', '#0f3f33'][i % 3], px + (a & ~1), py + (b & ~1), 6, 4);
+      if (i % 3 === 1) r('#56c265', px + (a & ~1) + 2, py + (b & ~1), 2, 2);
+    }
+    if (!wall(x, y - 1)) { r('#72d96c', px, py, T, 2); r('#3fa85a', px, py + 2, T, 4); }
+    if (!wall(x, y + 1)) { r('#6b3f28', px, py + T - 8, T, 8); r('#94603a', px, py + T - 8, T, 2); for (let k = 6; k < T; k += 10) r('#452616', px + k, py + T - 6, 2, 6); }
+    if (!wall(x - 1, y)) r('#2f9355', px, py, 3, T);
+    if (!wall(x + 1, y)) r('#0b3128', px + T - 3, py, 3, T);
+    if (rnd(x, y, 40) < 0.06) { r('#ff9ac8', px + 10, py + 10, 4, 4); r('#ffe066', px + 12, py + 12, 2, 2); }
+    if (!wall(x, y + 1) && rnd(x, y, 50) < 0.16) lamps.push([px + 16, py + 14]);
+  }
+  for (const [x, y] of lamps) { r('#2a1606', x - 6, y - 8, 12, 18); r('#ff8a3c', x - 4, y - 5, 8, 12); r('#ffe066', x - 2, y - 2, 4, 6); r('#ffd66b', x - 7, y - 10, 14, 3); }
+  return c;
+}
+
+// ---- мережа ----
+let ws = null, code = null, S = null, items = '', you = -1, prev = new Map(), parts = [], mode = 'classic', joinMsg = null;
+const hash = new URLSearchParams(location.hash.slice(1));
+function connect(first) {
+  ws?.close();
+  const sock = ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
+  joinMsg = first;
+  sock.onopen = () => sock.send(JSON.stringify(first));
+  sock.onmessage = e => {
+    if (sock !== ws) return;
+    const m = JSON.parse(e.data);
+    if (m.t === 'error') { code = null; menu(m.msg); }
+    else if (m.t === 'joined') {
+      code = m.code; mode = m.mode; S = null; prev.clear(); want = -1; [...$('cross').querySelectorAll('i')].forEach(el => el.classList.remove('on'));
+      joinMsg = mode === 'classic' ? first : { t: 'join', code, name: first.name };
+      history.replaceState(null, '', location.pathname + (mode === 'classic' ? '' : '#r=' + code));
+      $('menu').style.display = 'none'; $('game').style.display = 'grid'; $('inv').hidden = mode === 'classic';
+    } else if (m.t === 's') {
+      if (m.maze && m.maze !== walls) { walls = m.maze; back = paint(walls); }
+      if (m.items) items = m.items;
+      for (const [x, y, kind] of m.fx) burst(x * T + 16, y * T + 16, kind);
+      S = m; you = m.you; hud();
+    }
+  };
+  sock.onclose = () => { if (sock === ws && code) { banner('Зв’язок втрачено', 'Підключаюся знову…'); setTimeout(() => sock === ws && connect(joinMsg), 1500); } };
+}
+function menu(msg) {
+  $('menu').style.display = 'flex'; $('game').style.display = 'none'; $('err').textContent = msg || '';
+  history.replaceState(null, '', location.pathname); $('enter').hidden = true;
+  $('best').textContent = store.get('best') ? 'Рекорд у соло: ' + store.get('best') : '';
+}
+const name = () => { const v = $('nick').value.trim(); store.set('nick', v); $('nick').blur(); return v; };
+$('nick').value = store.get('nick') || '';
+for (const m of ['classic', 'hunt', 'race']) $(m).onclick = () => connect({ t: 'create', mode: m, name: name() });
+menu();
+if (hash.get('r')) { const r = hash.get('r'); $('enter').hidden = false; history.replaceState(null, '', location.pathname + '#r=' + r); $('enter').onclick = () => connect({ t: 'join', code: r, name: name() }); }
+$('exit').onclick = () => { code = null; ws?.send(JSON.stringify({ t: 'leave' })); ws?.close(); menu(); };
+$('again').onclick = () => ws.send(JSON.stringify({ t: 'again' }));
+$('inv').onclick = async () => {
+  const url = location.origin + location.pathname + '#r=' + code;
+  try {
+    if (navigator.share) await navigator.share({ title: 'Ніндзя-лінивець', text: 'Заходь грати', url });
+    else { await navigator.clipboard.writeText(url); $('inv').textContent = '✔'; setTimeout(() => $('inv').textContent = '👥', 1500); }
+  } catch {}
+};
+
+function banner(title, sub, again) {
+  $('banner').style.display = 'flex';
+  if ($('title').textContent !== title) $('title').textContent = title;
+  if ($('sub').textContent !== sub) $('sub').textContent = sub;
+  $('again').style.display = again ? '' : 'none';
+}
+function hud() {
+  const me = S.e.find(e => e[0] === you), role = me ? (me[4] ? 'СТОРОЖ' : 'ЛІНИВЕЦЬ') : '';
+  const total = S.score + (S.phase === 'play' || S.phase === 'ready' ? me?.[8] || 0 : 0);
+  if (S.mode === 'classic') {
+    $('h1').textContent = 'Рівень ' + S.level; $('h2').textContent = '❤'.repeat(Math.max(0, S.lives)); $('h3').textContent = '★ ' + total;
+    if (total > Number(store.get('best') || 0)) store.set('best', String(total));
+  } else if (S.mode === 'hunt') {
+    $('h1').textContent = '🥭 ' + S.got + '/' + S.goal + ' ' + '❤'.repeat(Math.max(0, S.lives)); $('h2').textContent = '⏱' + S.time; $('h3').textContent = '★ ' + total;
+  } else {
+    const top = S.e.filter(e => !e[4]).sort((a, b) => b[8] - a[8])[0];
+    $('h1').textContent = '1: ' + top[7] + ' ' + top[8]; $('h2').textContent = '⏱' + S.time; $('h3').textContent = 'Ти ' + (me?.[8] ?? 0);
+  }
+  if (S.phase === 'ready') banner(S.mode === 'classic' ? 'Рівень ' + S.level : role === 'СТОРОЖ' ? 'Ти СТОРОЖ: лови!' : 'Ти ЛІНИВЕЦЬ: тікай і їж!', S.mode !== 'classic' ? 'Гравців: ' + S.people : 'Готуйся…');
+  else if (S.phase === 'end') banner(S.msg, 'Наступний раунд за мить…');
+  else if (S.phase === 'over') banner(S.msg, 'Очки: ' + total + '\nРекорд: ' + store.get('best'), true);
+  else $('banner').style.display = 'none';
+}
+
+// ---- звуки ----
+let ac = null, muted = store.get('muted') === '1', nom = 0;
+addEventListener('pointerdown', () => { try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch {} });
+const showMute = () => $('mute').textContent = muted ? '🔇' : '🔊';
+$('mute').onclick = () => { muted = !muted; store.set('muted', muted ? '1' : '0'); showMute(); }; showMute();
+function tone(f, to, len, type = 'square', vol = 0.035, delay = 0) {
+  if (muted || !ac || ac.state !== 'running') return;
+  const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + delay;
+  o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(to, t + len);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + len);
+}
+function burst(x, y, kind) {
+  const color = ['#ffb224', '#ff2e3f', '#dfe9ff', '#fdf3dc'][kind];
+  for (let i = 0; i < (kind ? 22 : 5); i++) { const a = Math.random() * 7, v = 30 + Math.random() * (kind ? 160 : 60); parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: kind ? 0.7 : 0.3, color }); }
+  if (kind === 0) tone((nom ^= 1) ? 520 : 660, 900, 0.05);
+  else if (kind === 1) [0, 1, 2, 3].forEach(i => tone(300 + i * 160, 500 + i * 160, 0.09, 'square', 0.05, i * 0.07));
+  else if (kind === 2) tone(200, 1400, 0.3, 'triangle', 0.08);
+  else tone(500, 60, 0.5, 'sawtooth', 0.07);
+}
+
+// ---- кадр ----
+let last = performance.now();
+function draw(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  requestAnimationFrame(draw);
+  if (!S || !back) return;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(back, 0, 0);
+  ctx.globalCompositeOperation = 'lighter';                         // тепле світло ліхтарів
+  for (const [x, y] of lamps) {
+    const R = 46 + Math.sin(now / 260 + x) * 3, g = ctx.createRadialGradient(x, y, 2, x, y, R);
+    g.addColorStop(0, 'rgba(255,170,60,.28)'); g.addColorStop(1, 'rgba(255,170,60,0)');
+    ctx.fillStyle = g; ctx.fillRect(x - R, y - R, R * 2, R * 2);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  for (let i = 0; i < items.length; i++) {
+    const x = (i % W) * T, y = Math.floor(i / W) * T;
+    if (items[i] === '.') ctx.drawImage(MANGO, x + 6, y + 5 + Math.round(Math.sin(now / 300 + i)) * 1, 20, 20);
+    if (items[i] === 'P') { const s = 36 + Math.round(Math.sin(now / 150)) * 4; ctx.fillStyle = 'rgba(255,60,70,.3)'; ctx.beginPath(); ctx.arc(x + 16, y + 16, s / 2, 0, 7); ctx.fill(); ctx.drawImage(PEPPER, x + 16 - s / 2, y + 16 - s / 2, s, s); }
+  }
+  for (const [id, sx, sy, dir, kind, color, flag, label] of S.e) {
+    if (flag === 2) continue;
+    let p = prev.get(id);
+    const tx = sx * T + 16, ty = sy * T + 16;
+    if (!p || Math.hypot(p.x - tx, p.y - ty) > 70) prev.set(id, p = { x: tx, y: ty, flip: false });
+    const k = Math.min(1, dt * 22); p.x += (tx - p.x) * k; p.y += (ty - p.y) * k;
+    if (dir === 1) p.flip = false; if (dir === 3) p.flip = true;
+    const step = dir >= 0 && S.phase === 'play' ? Math.floor(now / 130) % 2 : 0;
+    const art = !kind ? slothArt[color][dir === 0 ? 1 : 0][step] : S.scared ? scaredArt[Math.floor(now / 200) % 2] : guardArt[color][step];
+    const x = Math.round(p.x), y = Math.round(p.y);
+    ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.beginPath(); ctx.ellipse(x, y + 15, 13, 5, 0, 0, 7); ctx.fill();
+    if (kind && !S.scared && dir >= 0) {                             // промінь ліхтарика
+      const a = [-Math.PI / 2, 0, Math.PI / 2, Math.PI][dir];
+      ctx.fillStyle = 'rgba(255,240,170,.16)'; ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, 62, a - 0.42, a + 0.42); ctx.fill();
+    }
+    if (!kind && flag === 1) { ctx.fillStyle = `rgba(255,${120 + Math.sin(now / 70) * 80 | 0},40,.4)`; ctx.beginPath(); ctx.arc(x, y, 23, 0, 7); ctx.fill(); }
+    ctx.save(); ctx.translate(x, y - 3); if (p.flip) ctx.scale(-1, 1); ctx.drawImage(art, -21, -22, 42, 42); ctx.restore();
+    const human = !label.endsWith('(бот)') && S.mode !== 'classic';
+    if (id === you) { const b = Math.round(Math.sin(now / 160) * 3); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(x - 7, y - 30 + b); ctx.lineTo(x + 7, y - 30 + b); ctx.lineTo(x, y - 21 + b); ctx.fill(); }
+    else if (human) { ctx.font = 'bold 13px monospace'; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = '#000'; ctx.strokeText(label, x, y - 22); ctx.fillStyle = '#fff'; ctx.fillText(label, x, y - 22); }
+  }
+  parts = parts.filter(p => (p.life -= dt) > 0);
+  for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; ctx.fillStyle = p.color; ctx.fillRect(p.x - 2, p.y - 2, 5, 5); }
+  for (let i = 0; i < 16; i++) {                                     // світлячки
+    const x = (i * 137 + now / 40 * (i % 3 - 1) + Math.sin(now / 900 + i) * 30 + 6080) % 608, y = (i * 211 + Math.cos(now / 1100 + i) * 40 + 672) % 672;
+    ctx.fillStyle = `rgba(200,255,140,${0.35 + 0.35 * Math.sin(now / 300 + i * 2)})`; ctx.fillRect(x, y, 3, 3);
+  }
+}
+requestAnimationFrame(draw);
+
+// ---- керування: проведи пальцем (або натисни на хрестовину) ----
+let want = -1, pid = null, ox = 0, oy = 0;
+function turn(d) {
+  if (d !== want || Math.random() < 0.1) ws?.readyState === 1 && ws.send(JSON.stringify({ t: 'd', d }));
+  want = d; [...$('cross').querySelectorAll('i')].forEach((el, i) => el.classList.toggle('on', i === d));
+}
+const toward = (dx, dy) => Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0);
+const zone = $('game');
+zone.addEventListener('pointerdown', e => {
+  if (e.target.closest('button')) return;
+  pid = e.pointerId; ox = e.clientX; oy = e.clientY;
+  const r = $('cross').getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+  if (Math.abs(dx) < 80 && Math.abs(dy) < 80 && Math.hypot(dx, dy) > 14) { want = -1; turn(toward(dx, dy)); }
+});
+zone.addEventListener('pointermove', e => {
+  if (e.pointerId !== pid) return;
+  const dx = e.clientX - ox, dy = e.clientY - oy;
+  if (Math.hypot(dx, dy) < 14) return;
+  turn(toward(dx, dy)); ox = e.clientX; oy = e.clientY;
+});
+for (const t of ['pointerup', 'pointercancel']) zone.addEventListener(t, () => pid = null);
+const KEYS = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3, KeyW: 0, KeyD: 1, KeyS: 2, KeyA: 3 };
+addEventListener('keydown', e => { if (e.code in KEYS && e.target.tagName !== 'INPUT') { e.preventDefault(); want = -1; turn(KEYS[e.code]); } });
+for (const t of ['gesturestart', 'dblclick', 'contextmenu']) document.addEventListener(t, e => e.preventDefault(), { passive: false });
+$('pad').addEventListener('touchstart', e => e.preventDefault(), { passive: false });
+$('screen').addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+</script>
+</body>
+</html>

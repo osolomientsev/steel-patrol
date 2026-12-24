@@ -1,10 +1,15 @@
-// Drones 2026: уся гра працює в браузері, сервер лише віддає сторінку
+// Віддає сторінки; для «Лінивця» ще тримає гру по WebSocket
 const http = require('http');
 const fs = require('fs');
-const pages = { '/': 'index', '/loop': 'loop' };
+const { WebSocketServer } = require('ws');
+const sloth = require('./sloth');
+
+const pages = { '/': 'index', '/loop': 'loop', '/sloth': 'sloth' };
 for (const k in pages) pages[k] = fs.readFileSync(__dirname + '/public/' + pages[k] + '.html');
-http.createServer((req, res) => {
+const server = http.createServer((req, res) => {
   const page = pages[req.url.split('?')[0]];
   if (!page) { res.writeHead(404).end(); return; }
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }).end(page);
-}).listen(process.env.PORT || 3000);
+});
+new WebSocketServer({ server, maxPayload: 512, perMessageDeflate: true }).on('connection', sloth.connection);
+server.listen(process.env.PORT || 3000);

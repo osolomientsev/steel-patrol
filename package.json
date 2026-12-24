@@ -11,5 +11,8 @@
   "license": "ISC",
   "engines": {
     "node": ">=20"
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
   }
 }
