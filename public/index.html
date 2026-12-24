@@ -1,0 +1,554 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Drones 2026">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Drones 2026</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+html,body{position:fixed;inset:0;width:100%;height:100%;overflow:hidden;overscroll-behavior:none;touch-action:none;background:#12161f;color:#eef1f7;font-family:ui-monospace,Menlo,Consolas,monospace}
+button,input{font:inherit;color:inherit}
+button{border:0;border-radius:8px;background:#ffb224;color:#1a1200;font-weight:700;padding:14px 18px;cursor:pointer}
+button.alt{background:#2b3447;color:#eef1f7}
+#menu{position:fixed;inset:0;touch-action:pan-y;display:flex;flex-direction:column;align-items:center;justify-content:center;justify-content:safe center;gap:12px;padding:24px;overflow:auto}
+.tip{font-size:12px;opacity:.7;text-align:center;max-width:320px}
+#nick{width:min(320px,100%);padding:11px;border-radius:8px;border:1px solid #3a4560;background:#1b2130;text-align:center;font-size:16px;-webkit-user-select:text;user-select:text;touch-action:manipulation}
+#menu button[hidden]{display:none}
+#colors{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;width:min(320px,100%)}
+#menu #colors button{width:44px;height:30px;padding:0;border:3px solid transparent}
+#menu #colors button.on{border-color:#fff}
+#watchbar{display:none;grid-row:3;grid-column:1/-1;align-self:center;justify-self:center;flex-direction:column;gap:10px;width:min(80vw,280px)}
+#game.watch #watchbar{display:flex}
+#game.watch #pad,#game.watch #fire{display:none}
+#level{display:flex;gap:8px;width:min(320px,100%)}
+#menu #level button{flex:1;width:auto;background:#2a3346;color:#eef1f7;padding:10px}
+#menu #level button.on{background:#3ddc97;color:#06281a}
+#levelTip{margin:-4px 0 4px;min-height:3.6em}
+#menu h1{font-size:32px;letter-spacing:2px;text-align:center;color:#ffb224}
+#menu button{width:min(320px,100%)}
+#err{color:#ff7a6b;min-height:1.2em;text-align:center}
+#game{display:none;position:fixed;inset:0;touch-action:none;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  grid-template:"hud hud" auto "screen screen" auto "pad fire" 1fr / 1fr 1fr}
+#hud{grid-area:hud;display:flex;justify-content:space-between;align-items:center;padding:8px 10px;font-size:13px;gap:8px}
+#screen{grid-area:screen;position:relative;justify-self:center;width:min(100vw,60vh);width:min(100vw,58dvh);aspect-ratio:1}
+canvas{image-rendering:pixelated;width:100%;height:100%;display:block;image-rendering:pixelated;background:#000}
+#overlay{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(5,8,14,.82);text-align:center;padding:16px}
+#overlay b{font-size:22px}
+#inv{position:absolute;right:6px;bottom:6px;padding:6px 10px;font-size:12px;opacity:.85}
+#inv[hidden]{display:none}
+#bots{position:absolute;right:6px;bottom:44px;padding:6px 10px;font-size:12px;opacity:.85}
+#bots[hidden]{display:none}
+#exit,#mute{padding:6px 10px;line-height:1}
+#hud span{white-space:nowrap}
+#spectate{position:absolute;right:6px;bottom:6px;padding:6px 10px;font-size:12px;opacity:.65}
+#spectate[hidden]{display:none}
+#boost{position:absolute;left:6px;top:6px;display:none;align-items:center;gap:6px;padding:4px 8px 4px 4px;background:rgba(5,8,14,.75);border-radius:8px;font-size:12px;pointer-events:none}
+#boost canvas{width:24px;height:24px;background:none}
+#boost i{display:block;height:3px;background:#ffb224;margin-top:2px}
+#pad{grid-area:pad;align-self:stretch;justify-self:stretch;position:relative;min-height:0;touch-action:none}
+#joy{position:absolute;left:50%;top:50%;width:150px;height:150px;margin:-75px 0 0 -75px;border-radius:50%;background:rgba(43,52,71,.55);border:2px solid #3a4560;pointer-events:none}
+#knob{position:absolute;left:45px;top:45px;width:60px;height:60px;border-radius:50%;background:#56627f;border:2px solid #8b97b5}
+#pad.on #knob{background:#ffb224;border-color:#ffd27a}
+#fire{grid-area:fire;align-self:stretch;justify-self:stretch;min-height:0;display:flex;align-items:center;justify-content:center;padding:0;border-radius:0;background:none;touch-action:none}
+#fire span{display:flex;align-items:center;justify-content:center;width:min(44vw,180px);aspect-ratio:1;border-radius:50%;background:rgba(229,72,77,.38);border:2px solid rgba(255,120,124,.65);color:rgba(255,255,255,.8);font-size:18px;pointer-events:none}
+#fire.on span{background:rgba(229,72,77,.75)}
+@media (orientation:landscape){
+  #game{grid-template:"pad hud fire" auto "pad screen fire" 1fr / 1fr auto 1fr}
+  #screen{width:min(84vh,56vw);width:min(84dvh,56vw)}
+  #watchbar{grid-row:1/-1;grid-column:3;width:min(22vw,200px)}
+  #fire span{width:min(21vw,180px)}
+}
+#bat{position:absolute;left:6px;top:6px;width:120px;padding:4px 8px;background:rgba(5,8,14,.75);border-radius:8px;font-size:12px;pointer-events:none}
+#bat i{display:block;height:5px;margin-top:3px;background:#3ddc97}
+/* 8 біт: прямі кути та «товсті» тіні */
+button,#nick,#bat,#inv{border-radius:0}
+button{box-shadow:inset -4px -4px 0 rgba(0,0,0,.28),inset 4px 4px 0 rgba(255,255,255,.18)}
+#joy,#knob,#fire span{border-radius:0;box-shadow:inset -5px -5px 0 rgba(0,0,0,.28),inset 5px 5px 0 rgba(255,255,255,.14)}
+#menu>p{text-align:center}
+#menu h1{text-shadow:4px 4px 0 #7a3b00}
+</style>
+</head>
+<body>
+<div id="menu">
+  <h1>DRONES<br>2026</h1>
+  <p>Вези посилки, збивай чужих, стеж за зарядом</p>
+  <input id="nick" maxlength="10" placeholder="Ваш нікнейм" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <div id="colors" role="group" aria-label="Колір дрона"></div>
+  <button id="lobby">Загальне небо: політ триває</button>
+  <button id="own">Своя кімната: боти та друзі</button>
+  <button id="enter" hidden>Увійти в гру</button>
+  <p class="tip">📦 підхопи посилку й віднеси на позначений дах: +300<br>⚡ заряд тане, сідай на зелений майданчик<br>💨 вітер зносить, кран б’є, у перешкодах керування гальмує<br>🔫 з посилкою стріляти не можна, а збитий її губить</p>
+  <div id="err"></div>
+</div>
+
+<div id="game">
+  <div id="hud"><button id="exit" class="alt" aria-label="Меню">☰</button><span id="p1"></span><span id="mid"></span><span id="p2"></span><button id="mute" class="alt" aria-label="Звук">🔊</button></div>
+  <div id="screen">
+    <canvas id="cv" width="416" height="416"></canvas>
+    <div id="bat"><span id="bname"></span><i id="bbar"></i></div>
+    <button id="inv" class="alt" hidden>Покликати друзів</button>
+    <div id="overlay"><b id="title"></b><div id="sub"></div></div>
+  </div>
+  <div id="pad" aria-label="Джойстик"><div id="joy"><div id="knob"></div></div></div>
+  <button id="fire"><span>ВОГОНЬ</span></button>
+  <div id="watchbar">
+    <button id="follow" class="alt">Інший дрон ▶</button>
+    <button id="play">Грати</button>
+    <button id="leave" class="alt">Меню</button>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const ctx = $('cv').getContext('2d');
+const T = 32, N = 26, W = N * T;
+const COLORS = ['#ffb224', '#3ddc97', '#4fa8ff', '#ff6bd5', '#ff7a45', '#b58cff', '#e8e05a', '#5ce1e6', '#ff5c6c', '#9be15d', '#f2f2f2', '#c58b5c'];
+let ws, code = null, token = null, key = null, you = -1, watching = false, S = null, map = '', pads = [], ground = null, booms = [], wind = [], jam = [], cranes = [];
+let jx = 0, jy = 0, fire = false, sent = '', ping = 0, acked = 0, shells = 0;
+const store = {
+  get(k){ try { return localStorage.getItem('drones:' + k) } catch { return null } },
+  set(k,v){ try { localStorage.setItem('drones:' + k, v) } catch {} }
+};
+setInterval(() => { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'ping', at: performance.now() })); }, 2000);
+
+function connect(first) {
+  ws?.close();
+  const sock = ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
+  sock.onopen = () => { sock.send(JSON.stringify(first)); sent = ''; acked = 0; if (document.hidden) away(true); };
+  sock.onmessage = e => {
+    if (sock !== ws) return;
+    const m = JSON.parse(e.data);
+    if (m.t === 'error') { code = null; showMenu(m.msg); }
+    else if (m.t === 'joined') {
+      code = m.code; you = m.you; token = m.token; key = m.key; map = m.map; pads = m.pads; wind = m.wind; jam = m.jam; cranes = m.cranes; S = null; cam = null;
+      watching = you < 0; ground = paint();
+      $('game').classList.toggle('watch', watching);
+      if (token) store.set('tok:' + code, token);
+      history.replaceState(null, '', location.pathname + (watching ? '' : '#room=' + code));   // секрет из адреса убираем
+      $('menu').style.display = 'none'; $('game').style.display = 'grid';
+    } else if (m.t === 'pong') ping = Math.round(performance.now() - m.at);
+    else if (m.t === 's') {
+      if (Math.abs(m.n - acked) >= 3) { acked = m.n; sock.send(JSON.stringify({ t: 'ack', n: m.n })); }
+      track(S, m); S = m;
+      for (const [x, y, kind] of m.fx) {
+        booms.push({ x, y, kind, age: 0 });
+        if (!near(x, y)) continue;
+        kind === 2 ? beep(500, 1200, 0.25) : kind ? beep(160, 30, 0.35, 'sawtooth', 0.09) : beep(300, 90, 0.07);
+      }
+      const mine = m.bl.filter(b => b[3] === you).length;
+      if (mine > shells) beep(880, 220, 0.09);
+      shells = mine;
+      hud();
+    }
+  };
+  sock.onclose = () => {
+    if (sock !== ws || !code) return;
+    overlay('Зв’язок втрачено', 'Підключаюся знову…');
+    setTimeout(() => sock === ws && connect(watching ? { t: 'watch' } : { t: 'join', code, token, key }), 1500);
+  };
+}
+
+function showMenu(msg) {
+  $('menu').style.display = 'flex'; $('game').style.display = 'none';
+  $('err').textContent = msg || '';
+  history.replaceState(null, '', location.pathname);
+  $('lobby').style.display = $('own').style.display = ''; $('enter').hidden = true;
+  S = null; watching = false; $('game').classList.remove('watch');
+}
+
+let color = Number(store.get('color') || 0) % COLORS.length || 0;
+COLORS.forEach((c, i) => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.style.background = c; b.setAttribute('aria-label', 'Колір ' + (i + 1));
+  b.onclick = () => pickColor(i);
+  $('colors').append(b);
+});
+function pickColor(i) {
+  color = i; store.set('color', String(i));
+  [...$('colors').children].forEach((b, j) => { b.classList.toggle('on', j === i); b.setAttribute('aria-pressed', j === i); });
+}
+pickColor(color);
+$('nick').value = store.get('nick') || '';
+const nickValue = () => { const v = $('nick').value.trim(); store.set('nick', v); $('nick').blur(); return v; };
+const hash = new URLSearchParams(location.hash.slice(1));
+const invited = hash.get('room');
+$('lobby').onclick = () => { nickValue(); connect({ t: 'watch' }); };
+$('own').onclick = () => connect({ t: 'create', name: nickValue(), color });
+$('play').onclick = () => connect({ t: 'join', code: 'MAIN', token: store.get('tok:MAIN'), name: nickValue(), color });
+$('follow').onclick = () => ws.send(JSON.stringify({ t: 'follow' }));
+$('leave').onclick = $('exit').onclick = () => {
+  if (!watching && code !== 'MAIN' && !confirm('Вийти з гри?')) return;
+  release(); code = null; ws.close(); showMenu();
+};
+$('inv').onclick = async () => {
+  const url = location.origin + location.pathname + '#room=' + code + '&k=' + key;
+  try {
+    if (navigator.share) await navigator.share({ title: 'Drones 2026', text: 'Заходь літати', url });
+    else { await navigator.clipboard.writeText(url); $('inv').textContent = 'Посилання скопійовано'; setTimeout(() => $('inv').textContent = 'Покликати друзів', 1500); }
+  } catch {}
+};
+const joinInvited = () => connect({ t: 'join', code: invited, token: store.get('tok:' + invited), key: hash.get('k'), name: nickValue(), color });
+if (invited === 'MAIN') connect({ t: 'watch' });
+else if (invited && (store.get('nick') || store.get('tok:' + invited))) joinInvited();
+else if (invited) { $('lobby').style.display = $('own').style.display = 'none'; $('enter').hidden = false; $('enter').onclick = joinInvited; }
+
+function overlay(title, sub) {
+  $('overlay').style.display = 'flex';
+  if ($('title').textContent !== title) $('title').textContent = title;
+  if ($('sub').textContent !== sub) $('sub').textContent = sub;
+}
+
+// ---- верхняя строка и заряд ----
+const colorOf = p => COLORS[S?.cl[p]] || COLORS[0];
+const nick = p => p === you ? 'Ви' : S.nm[p];
+const viewed = () => watching ? S.watch : you;
+function hud() {
+  const p = viewed(), me = S.dr.find(d => d[0] === p), row = S.top.find(r => r[0] === p), lead = S.top[0];
+  $('p1').style.color = p >= 0 ? colorOf(p) : '';
+  $('p1').textContent = row ? nick(p) + ' 📦' + row[4] + ' ⚔' + row[2] + ' ☠' + row[3] : 'Глядач';
+  $('mid').textContent = S.top.length + ' дронів' + (ping ? ' · ' + ping + 'мс' : '');
+  $('p2').style.color = lead ? colorOf(lead[0]) : ''; $('p2').textContent = lead ? '1: ' + nick(lead[0]) + ' ' + lead[1] : '';
+  $('inv').hidden = watching || code === 'MAIN';
+  $('bat').style.display = me ? '' : 'none';
+  if (me) {
+    const boost = { turbo: ' · турбо', rapid: ' · скоростріл', shield: ' · щит' }[me[6]] || '';
+    $('bname').textContent = '⚡ ' + me[5] + '%' + boost;
+    $('bbar').style.width = me[5] + '%';
+    $('bbar').style.background = me[5] > 50 ? '#3ddc97' : me[5] > 25 ? '#ffb224' : Math.floor(Date.now() / 250) % 2 ? '#ff3b30' : '#7a1f1a';
+  }
+  if (!watching && !me) overlay('Дрон збито', 'Зараз злетите знову'); else $('overlay').style.display = 'none';
+}
+
+// ---- звуки ----
+let ac = null;
+const unlock = () => { try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch {} };
+addEventListener('pointerdown', unlock); addEventListener('keydown', unlock);
+let muted = store.get('muted') === '1';
+const showMute = () => { $('mute').textContent = muted ? '🔇' : '🔊'; $('mute').setAttribute('aria-pressed', muted); };
+$('mute').onclick = () => { muted = !muted; store.set('muted', muted ? '1' : '0'); showMute(); };
+showMute();
+function beep(from, to, len, type = 'square', vol = 0.05) {
+  if (muted || !ac || ac.state !== 'running') return;
+  const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
+  o.type = type; o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(to, t + len);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + len);
+}
+
+// ---- масштаб и полный экран ----
+for (const t of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(t, e => e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', e => { if (e.touches.length > 1 || $('menu').style.display === 'none') e.preventDefault(); }, { passive: false });
+for (const id of ['pad', 'fire']) $(id).addEventListener('touchstart', e => e.preventDefault(), { passive: false });
+function fullscreen() {
+  if (!matchMedia('(pointer: coarse)').matches || document.fullscreenElement || document.webkitFullscreenElement) return;
+  const el = document.documentElement, go = el.requestFullscreen || el.webkitRequestFullscreen;
+  try { go?.call(el)?.catch?.(() => {}); } catch {}
+}
+document.addEventListener('click', e => { if (e.target.closest('button')) fullscreen(); });
+
+// ---- управление: аналоговый джойстик, дрон летит в любую сторону ----
+function send() {
+  const s = JSON.stringify({ t: 'in', x: Math.round(jx * 20) / 20, y: Math.round(jy * 20) / 20, f: fire });
+  if (!watching && s !== sent && ws?.readyState === 1) { ws.send(s); sent = s; }
+}
+function setStick(x, y) { jx = x; jy = y; $('pad').classList.toggle('on', !!(x || y)); send(); }
+function setFire(f) { fire = f; $('fire').classList.toggle('on', f); send(); }
+const REACH = 46, DEAD = 8;
+let padId = null, ox = 0, oy = 0;
+function joy(x, y) {
+  const r = $('pad').getBoundingClientRect();
+  $('joy').style.left = x === undefined ? '' : x - r.left + 'px';
+  $('joy').style.top = y === undefined ? '' : y - r.top + 'px';
+}
+function padMove(e) {
+  let dx = e.clientX - ox, dy = e.clientY - oy;
+  const len = Math.hypot(dx, dy);
+  if (len > REACH) { ox += dx * (1 - REACH / len); oy += dy * (1 - REACH / len); dx *= REACH / len; dy *= REACH / len; joy(ox, oy); }
+  $('knob').style.transform = `translate(${dx}px,${dy}px)`;
+  Math.hypot(dx, dy) < DEAD ? setStick(0, 0) : setStick(dx / REACH, dy / REACH);
+}
+$('pad').onpointerdown = e => { padId = e.pointerId; $('pad').setPointerCapture(padId); ox = e.clientX; oy = e.clientY; joy(ox, oy); padMove(e); };
+$('pad').onpointermove = e => { if (e.pointerId === padId) padMove(e); };
+function padEnd() { padId = null; joy(); $('knob').style.transform = ''; setStick(0, 0); }
+$('pad').onpointerup = $('pad').onpointercancel = $('pad').onlostpointercapture = e => { if (e.pointerId === padId) padEnd(); };
+$('fire').onpointerdown = e => { $('fire').setPointerCapture(e.pointerId); setFire(true); };
+$('fire').onpointerup = $('fire').onpointercancel = $('fire').onlostpointercapture = () => setFire(false);
+const KEYS = { ArrowUp: [0, -1], ArrowRight: [1, 0], ArrowDown: [0, 1], ArrowLeft: [-1, 0], KeyW: [0, -1], KeyD: [1, 0], KeyS: [0, 1], KeyA: [-1, 0] };
+const held = new Set();
+function keys() {
+  let x = 0, y = 0;
+  for (const k of held) { x += KEYS[k][0]; y += KEYS[k][1]; }
+  const len = Math.hypot(x, y) || 1;
+  setStick(x / len, y / len);
+}
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.code in KEYS) { e.preventDefault(); held.add(e.code); keys(); }
+  if (e.code === 'Space') { e.preventDefault(); setFire(true); }
+});
+addEventListener('keyup', e => {
+  if (held.delete(e.code)) keys();
+  if (e.code === 'Space') setFire(false);
+});
+function release() { held.clear(); padEnd(); setFire(false); }
+addEventListener('blur', release);
+function away(v) { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'away', v })); }
+document.addEventListener('visibilitychange', () => { if (document.hidden) release(); away(document.hidden); });
+document.addEventListener('contextmenu', e => e.preventDefault());
+
+// ---- плавность между кадрами сервера ----
+function track(before, m) {
+  m.at = performance.now();
+  const frames = Math.max(1, m.n - (before?.n ?? m.n - 1));
+  const speed = (o, p, i) => { const dx = p ? (o[i] - p[i]) / frames : 0, dy = p ? (o[i + 1] - p[i + 1]) / frames : 0; return Math.abs(dx) > 20 || Math.abs(dy) > 20 ? [0, 0] : [dx, dy]; };
+  m.dv = m.dr.map(d => speed(d, before?.dr.find(o => o[0] === d[0]), 1));
+  m.bv = m.bl.map(b => speed(b, before?.bl.find(o => o[2] === b[2]), 0));
+}
+
+// ---- рисование ----
+const rect = (c, x, y, w, h, g = ctx) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+// земля не меняется, поэтому рисуем её один раз на отдельном холсте
+function paint() {
+  const c = document.createElement('canvas'); c.width = c.height = W;
+  const g = c.getContext('2d');
+  const at = (x, y) => x < 0 || y < 0 || x >= N || y >= N ? '' : map[y * N + x];
+  const noise = (x, y) => (x * 73 + y * 151 + x * y * 17) % 97;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {          // поля-латки
+    const px = x * T, py = y * T;
+    rect(['#3f6b3a', '#47753f', '#3a6236', '#4f7a3d'][noise(x >> 1, y >> 1) % 4], px, py, T, T, g);
+    for (let k = 0; k < 3; k++) rect('rgba(0,0,0,.14)', px + (noise(x, y) * (k + 3)) % 28, py + (noise(y, x) * (k + 5)) % 28, 2, 2, g);
+  }
+  for (let i = 0; i < map.length; i++) {
+    const cx = i % N, cy = Math.floor(i / N), x = cx * T, y = cy * T, v = map[i];
+    if (v === 'w') { rect('#1d4e89', x, y, T, T, g); for (const [a, b] of [[4, 7], [18, 17], [8, 26]]) rect('#4f9bd9', x + a, y + b, 8, 2, g); }
+    if (v === 'r') {                                    // узкая дорога далеко внизу; над водой это мост
+      if ('w'.includes(at(cx - 1, cy)) || at(cx + 1, cy) === 'w') { rect('#1d4e89', x, y, T, T, g); rect('#c9d1e3', x + 8, y, 2, T, g); rect('#c9d1e3', x + 22, y, 2, T, g); }
+      const across = at(cx - 1, cy) === 'r' || at(cx + 1, cy) === 'r', along = at(cx, cy - 1) === 'r' || at(cx, cy + 1) === 'r';
+      if (across) rect('#4a5061', x, y + 10, T, 12, g);
+      if (along) rect('#4a5061', x + 10, y, 12, T, g);
+      if (across && !along) for (let k = 2; k < T; k += 10) rect('#d9d9d9', x + k, y + 15, 4, 2, g);
+      if (along && !across) for (let k = 2; k < T; k += 10) rect('#d9d9d9', x + 15, y + k, 2, 4, g);
+    }
+    if (v === 't') for (const [a, b] of [[2, 3], [16, 0], [8, 14], [20, 19], [1, 22]]) { rect('rgba(0,0,0,.3)', x + a + 4, y + b + 4, 8, 8, g); rect('#1f5c38', x + a, y + b, 9, 9, g); rect('#49a35f', x + a + 2, y + b + 2, 3, 3, g); }
+    if (v === 'h') for (const [a, b, n] of [[2, 3, 0], [17, 15, 1]]) {   // с высоты домики мелкие, по два на квартал
+      const roof = ['#b8553a', '#c9a26b', '#7b8bb0', '#d9d9d9'][noise(cx + n, cy) % 4];
+      rect('rgba(0,0,0,.35)', x + a + 5, y + b + 5, 13, 13, g); rect(roof, x + a, y + b, 13, 13, g);
+      rect('rgba(255,255,255,.25)', x + a, y + b, 13, 6, g);
+    }
+  }
+  for (let i = 0; i < map.length; i++) {                              // тени высоток длинные, поэтому отдельным слоем
+    if (map[i] !== 'B') continue;
+    const x = (i % N) * T, y = Math.floor(i / N) * T;
+    for (let k = 4; k <= 24; k += 4) rect('rgba(0,0,0,.13)', x + k, y + k, T, T, g);
+  }
+  for (const [x, y] of pads) {
+    rect('#0f3d2a', x - 16, y - 16, 32, 32, g); rect('#3ddc97', x - 14, y - 14, 28, 2, g); rect('#3ddc97', x - 14, y + 12, 28, 2, g);
+    rect('#3ddc97', x + 1, y - 9, 6, 8, g); rect('#3ddc97', x - 4, y - 2, 9, 4, g); rect('#3ddc97', x - 6, y + 1, 6, 8, g);
+  }
+  return c;
+}
+// высотки и провода выше дронов: рисуются поверх теней, крыша смещена вверх, виден бок
+function highUp(now) {
+  const masts = new Set(cranes.map(([x, y]) => Math.floor(y / T) * N + Math.floor(x / T)));
+  for (let i = 0; i < map.length; i++) {
+    const v = map[i];
+    if (v !== 'B' && v !== 'p') continue;
+    const cx = i % N, x = cx * T, y = Math.floor(i / N) * T;
+    if (!near(x, y)) continue;
+    if (v === 'p') {
+      const across = map[i - 1] === 'p' || map[i + 1] === 'p';
+      for (const o of [10, 20]) across ? rect('#10141c', x, y + o, T, 2) : rect('#10141c', x + o, y, 2, T);
+      if (map[i - 1] !== 'p' && across || map[i + 1] !== 'p' && across || !across && (map[i - N] !== 'p' || map[i + N] !== 'p')) { rect('#8b97b5', x + 10, y + 6, 12, 20); rect('#3a4152', x + 13, y + 9, 6, 14); }
+      if ((Math.floor(now / 300) + cx) % 5 === 0) rect('#ffe14d', x + (across ? 14 : 9), y + (across ? 9 : 14), 4, 4);   // искрят: видно, что опасно
+    } else if (!masts.has(i)) {
+      rect('#39435c', x + 1, y + 6, 30, 26); for (let k = 5; k < 30; k += 8) rect('#ffe14d', x + k, y + 25, 4, 4);
+      rect('#aab6cc', x + 1, y - 8, 30, 30); rect('#6d7a96', x + 4, y - 5, 24, 24);
+      rect('#4a5570', x + 9, y, 14, 14); rect('#e3e9f5', x + 12, y + 3, 2, 8); rect('#e3e9f5', x + 18, y + 3, 2, 8); rect('#e3e9f5', x + 12, y + 6, 8, 2);
+      if (Math.floor(now / 500) % 2) rect('#ff3b30', x + 27, y - 7, 3, 3);
+    }
+  }
+}
+function craneArms(clock) {
+  for (const [x, y, len, spin] of cranes) {
+    const a = clock * spin, dx = Math.cos(a), dy = Math.sin(a);
+    for (let t = 10; t <= len; t += 6) rect('rgba(0,0,0,.3)', Math.round(x + dx * t) + 10, Math.round(y + dy * t) + 10, 7, 7);
+    for (let t = -20; t <= len; t += 6) rect((t / 6 | 0) % 2 ? '#ffd84d' : '#c98a00', Math.round(x + dx * t) - 4, Math.round(y + dy * t) - 4, 8, 8);
+    rect('#12161f', Math.round(x - dx * 22) - 7, Math.round(y - dy * 22) - 7, 14, 14);
+    rect('#ffd84d', x - 9, y - 9, 18, 18); rect('#12161f', x - 4, y - 4, 8, 8);
+  }
+}
+// машинки на дорогах: живут только на экране, на игру не влияют, зато видно, как высоко летим
+function cars(now) {
+  for (let n = 0; n < 18; n++) {
+    const lane = n % 3, dir = n % 2 ? 1 : -1, speed = 30 + n * 7 % 25;
+    const pos = ((n * 211 + dir * now / 1000 * speed) % W + W) % W;
+    const x = lane === 2 ? 12 * T + (dir > 0 ? 11 : 17) : pos, y = lane === 2 ? pos : (lane ? 19 : 6) * T + (dir > 0 ? 17 : 11);
+    if (near(x, y)) rect(['#ff5c6c', '#f2f2f2', '#4fa8ff', '#ffb224'][n % 4], x, y, lane === 2 ? 4 : 7, lane === 2 ? 7 : 4);
+  }
+}
+function air(now) {                                    // ветер и зоны помех
+  for (const [x, y, w, h, fx, fy] of wind) {
+    for (let n = 0; n < w * h / 3500; n++) {
+      const px = x + ((n * 97 + now / 1000 * fx * 3) % w + w) % w, py = y + ((n * 53 + now / 1000 * fy * 3) % h + h) % h;
+      if (near(px, py)) rect('rgba(255,255,255,.45)', px, py, fx ? 14 : 2, fy ? 14 : 2);
+    }
+  }
+  for (const [x, y, r] of jam) {
+    for (let n = 0; n < 40; n++) { const a = n * Math.PI / 20 + now / 3000; rect('rgba(255,90,200,.7)', x + Math.cos(a) * r - 2, y + Math.sin(a) * r - 2, 4, 4); }
+    const wave = now / 12 % r;
+    for (let n = 0; n < 16; n++) { const a = n * Math.PI / 8; rect('rgba(255,90,200,.35)', x + Math.cos(a) * wave, y + Math.sin(a) * wave, 3, 3); }
+    rect('#8b97b5', x - 2, y - 14, 4, 20); rect('#ff5ac8', x - 4, y - 18, 8, 6); rect('#3a4152', x - 8, y + 6, 16, 5);
+  }
+}
+
+function box(x, y) { rect('#7a5230', x - 8, y - 8, 16, 16); rect('#c58b5c', x - 7, y - 7, 14, 14); rect('#ffd84d', x - 1, y - 7, 3, 14); rect('#ffd84d', x - 7, y - 1, 14, 3); }
+
+// спрайты дрона: пиксель в пиксель, два направления (прямо и по диагонали), остальные получаются поворотом на 90°
+const SPRITE_UP = [
+  'rrr.....rrr',
+  'rRr..w..rRr',
+  'rrra.w.arrr',
+  '...akwka...',
+  '....kck....',
+  '...kcccl...',
+  '....kck....',
+  '...akkka...',
+  'rrra...arrr',
+  'rRr.....rRr',
+  'rrr.....rrr'];
+const SPRITE_DIAG = [
+  '....rrr....',
+  '....rRr.ww.',
+  '....rrr.ww.',
+  '......akk..',
+  'rrr..kcka..',
+  'rRraakcckaa'.slice(0, 11),
+  'rrr..kck.rr',
+  '....akkarRr',
+  '....a..a.rr',
+  '...rrr.....',
+  '...rRr.....'];
+function sprite(rows, turn, x, y, color, blink) {
+  const n = rows.length, P = 3;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const ch = rows[j][i];
+    if (!ch || ch === '.') continue;
+    let a = i, b = j;
+    for (let t = 0; t < turn; t++) [a, b] = [n - 1 - b, a];
+    const c = ch === 'r' ? (blink ? '#8b97b5' : '#56627f') : ch === 'R' ? (blink ? '#56627f' : '#eef1f7') : ch === 'a' ? '#8b97b5' : ch === 'k' ? '#000' : ch === 'w' ? '#fff' : color;
+    rect(c, x - n * P / 2 + a * P, y - n * P / 2 + b * P, P, P);
+  }
+}
+function ring(x, y, r, color) {                        // квадратная пиксельная рамка с уголками
+  for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    rect(color, x + sx * r - (sx > 0 ? 9 : 0), y + sy * r - (sy > 0 ? 3 : 0), 9, 3);
+    rect(color, x + sx * r - (sx > 0 ? 3 : 0), y + sy * r - (sy > 0 ? 9 : 0), 3, 9);
+  }
+}
+function drone([p, x, y, a, hp, bat, boost, shield, cargo], now) {
+  x = Math.round(x); y = Math.round(y);
+  rect('rgba(0,0,0,.4)', x - 2, y + 9, 21, 9); rect('rgba(0,0,0,.4)', x + 1, y + 6, 15, 15);   // тень: дрон в воздухе
+  if (cargo) box(x, y + 18);
+  const eighth = ((Math.round(a / (Math.PI / 4)) + 2) % 8 + 8) % 8;                             // 0 = вверх, по часовой
+  sprite(eighth % 2 ? SPRITE_DIAG : SPRITE_UP, Math.floor(eighth / 2), x, y, colorOf(p), Math.floor(now / 60) % 2);
+  for (let i = 0; i < hp; i++) rect('#7dff8a', x - 13 + i * 9, y - 24, 7, 3);
+  if (shield || boost === 'shield') ring(x, y, 21, Math.floor(now / 120) % 2 ? '#7de2ff' : '#fff');
+}
+
+function bonus([x, y, type]) {
+  rect('#eef1f7', x - 12, y - 12, 24, 24); rect('#12161f', x - 10, y - 10, 20, 20);
+  if (type === 'battery') { rect('#3ddc97', x - 5, y - 6, 10, 13); rect('#3ddc97', x - 2, y - 8, 4, 2); }
+  else if (type === 'repair') { rect('#ff5c6c', x - 2, y - 7, 5, 15); rect('#ff5c6c', x - 7, y - 2, 15, 5); }
+  else if (type === 'turbo') for (const a of [-6, 1]) { rect('#ffe14d', x + a, y - 6, 3, 3); rect('#ffe14d', x + a + 3, y - 2, 3, 4); rect('#ffe14d', x + a, y + 3, 3, 3); }
+  else if (type === 'rapid') for (const a of [-6, -1, 4]) rect('#ffb224', x + a, y - 6, 3, 12);
+  else { rect('#7de2ff', x - 7, y - 7, 14, 8); rect('#7de2ff', x - 5, y + 1, 10, 4); rect('#7de2ff', x - 2, y + 5, 4, 2); }
+}
+
+function label(text, x, y, color, size = 10) {
+  ctx.font = 'bold ' + size + 'px ui-monospace,Menlo,monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const w = ctx.measureText(text).width;
+  rect('rgba(5,8,14,.7)', x - w / 2 - 3, y - size / 2 - 2, w + 6, size + 4);
+  ctx.fillStyle = color; ctx.fillText(text, x, y);
+}
+
+let cam = null, last = 0;
+const near = (x, y) => cam && x > cam[0] - 40 && x < cam[0] + 456 && y > cam[1] - 40 && y < cam[1] + 456;
+function arrow(tx, ty, color) {                        // стрелка к цели, если она за экраном
+  const dx = tx - cam[0] - 208, dy = ty - cam[1] - 208;
+  if (Math.abs(dx) < 200 && Math.abs(dy) < 200) return;
+  const f = 184 / Math.max(Math.abs(dx), Math.abs(dy));
+  ctx.save(); ctx.translate(208 + dx * f, 208 + dy * f); ctx.rotate(Math.round(Math.atan2(dy, dx) / (Math.PI / 2)) * Math.PI / 2);
+  for (let i = 0; i < 6; i++) rect(color, 12 - i * 4, -2 - i * 2, 4, 4 + i * 4);
+  ctx.restore();
+}
+function draw(now) {
+  requestAnimationFrame(draw);
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (!S) return;
+  const k = Math.max(0, Math.min(1.5, (performance.now() - S.at) / (1000 / 30)));
+  const dr = S.dr.map((d, i) => { const c = d.slice(); c[1] += S.dv[i][0] * k; c[2] += S.dv[i][1] * k; return c; });
+  const me = dr.find(d => d[0] === viewed());
+  if (me) {
+    const aim = [me[1], me[2]].map(v => Math.max(0, Math.min(W - 416, v - 208)));
+    if (!cam || Math.abs(aim[0] - cam[0]) > 140 || Math.abs(aim[1] - cam[1]) > 140) cam = aim;
+    cam = cam.map((v, i) => v + (aim[i] - v) * (1 - Math.exp(-dt * 12)));
+  }
+  cam ||= [208, 208];
+  const cx = Math.round(cam[0]), cy = Math.round(cam[1]);
+  ctx.drawImage(ground, cx, cy, 416, 416, 0, 0, 416, 416);
+  ctx.save(); ctx.translate(-cx, -cy);
+  cars(now); air(now); highUp(now);
+  const mine = me && me[8] && S.cg.find(c => c[0] === me[8]);
+  if (mine) {                                          // куда нести
+    ring(mine[3], mine[4], 18 + Math.floor(now / 200) % 3 * 3, '#ffd84d');
+    rect('#ffd84d', mine[3] - 2, mine[4] - 2, 5, 5);
+  }
+  for (const c of S.cg) if (!c[5]) box(c[1], c[2] + Math.round(Math.sin(now / 250 + c[0]) * 2));
+  S.bn.forEach(bonus);
+  for (const d of dr) drone(d, now);
+  craneArms(S.ck + (performance.now() - S.at) / 1000);
+  S.bl.forEach(([x, y, , p], i) => { const bx = x + S.bv[i][0] * k, by = y + S.bv[i][1] * k; rect(colorOf(p), bx - 4, by - 4, 8, 8); rect('#fff6c2', bx - 2, by - 2, 4, 4); });
+  for (const d of dr) label(d[0] === you ? '▼ ВИ ▼' : S.nm[d[0]], d[1], d[2] - 30, d[0] === you ? '#fff' : colorOf(d[0]));
+  booms = booms.filter(b => (b.age += dt) < 0.4);
+  for (const b of booms) {
+    const r = (b.kind ? 30 : 9) * (0.3 + b.age / 0.4);
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; rect(b.kind === 2 ? '#3ddc97' : i % 2 ? '#ffb224' : '#fff6c2', b.x + Math.cos(a) * r - 2, b.y + Math.sin(a) * r - 2, 5, 5); }
+    if (b.kind === 2) label('+300', b.x, b.y - 34 - b.age * 30, '#3ddc97', 14);
+  }
+  ctx.restore();
+  if (me && jam.some(([x, y, r]) => Math.hypot(me[1] - x, me[2] - y) < r)) {   // рябь в помехах
+    for (let n = 0; n < 220; n++) rect(Math.random() < 0.5 ? 'rgba(255,255,255,.5)' : 'rgba(0,0,0,.6)', Math.random() * 416 | 0, Math.random() * 416 | 0, 4 + Math.random() * 14 | 0, 2);
+    label('ПЕРЕШКОДИ', 208, 90, '#ff5ac8', 14);
+  }
+  // стрелка: к месту доставки, а без груза к ближайшей посылке; при малом заряде к площадке
+  if (me && !watching) {
+    const close = list => list.slice().sort((a, b) => Math.hypot(a[0] - me[1], a[1] - me[2]) - Math.hypot(b[0] - me[1], b[1] - me[2]))[0];
+    if (me[5] < 30) { const p = close(pads); arrow(p[0], p[1], '#3ddc97'); }
+    else if (mine) arrow(mine[3], mine[4], '#ffd84d');
+    else { const c = close(S.cg.filter(c => !c[5]).map(c => [c[1], c[2]])); if (c) arrow(c[0], c[1], '#c58b5c'); }
+  }
+  // мини-карта
+  const M = 84, mx = 416 - M - 6, my = 6, s = M / W;
+  rect('rgba(5,8,14,.75)', mx, my, M, M);
+  for (let i = 0; i < map.length; i++) if (map[i] === 'w' || map[i] === 'B') rect(map[i] === 'w' ? '#1d4e89' : '#6d7a96', mx + (i % N) * T * s, my + Math.floor(i / N) * T * s, 4, 4);
+  for (const [x, y] of pads) rect('#1f7a52', mx + x * s - 3, my + y * s - 3, 6, 6);
+  for (const c of S.cg) if (!c[5]) rect('#c58b5c', mx + c[1] * s - 2, my + c[2] * s - 2, 5, 5);
+  if (mine) rect(Math.floor(now / 200) % 2 ? '#ffd84d' : '#fff', mx + mine[3] * s - 3, my + mine[4] * s - 3, 7, 7);
+  for (const d of dr) {
+    const r = d[8] ? 6 : 4, x = mx + d[1] * s, y = my + d[2] * s;
+    if (d[8]) rect('#ffd84d', x - 5, y - 5, 10, 10);       // с грузом видно всем
+    if (d[0] === viewed()) rect('#fff', x - r / 2 - 2, y - r / 2 - 2, r + 4, r + 4);
+    rect(colorOf(d[0]), x - r / 2, y - r / 2, r, r);
+  }
+  ctx.strokeStyle = '#5d6b82'; ctx.lineWidth = 1; ctx.strokeRect(mx + cx * s, my + cy * s, 416 * s, 416 * s);
+  S.top.slice(0, 3).forEach(([p, score], n) => { ctx.textAlign = 'left'; ctx.font = 'bold 12px ui-monospace,Menlo,monospace'; const t = (n + 1) + '. ' + nick(p) + ' ' + score; rect('rgba(5,8,14,.7)', 6, 358 + n * 18, ctx.measureText(t).width + 8, 17); ctx.fillStyle = colorOf(p); ctx.textBaseline = 'middle'; ctx.fillText(t, 10, 367 + n * 18); });
+}
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>
