@@ -43,7 +43,7 @@ canvas{width:100%;height:100%;display:block;image-rendering:pixelated;background
 #inv[hidden]{display:none}
 #bots{position:absolute;right:6px;bottom:44px;padding:6px 10px;font-size:12px;opacity:.85}
 #bots[hidden]{display:none}
-#exit{padding:6px 10px;line-height:1}
+#exit,#mute{padding:6px 10px;line-height:1}
 #hud span{white-space:nowrap}
 #spectate{position:absolute;right:6px;bottom:6px;padding:6px 10px;font-size:12px;opacity:.65}
 #spectate[hidden]{display:none}
@@ -88,7 +88,7 @@ canvas{width:100%;height:100%;display:block;image-rendering:pixelated;background
 </div>
 
 <div id="game">
-  <div id="hud"><button id="exit" class="alt" aria-label="Меню">☰</button><span id="p1"></span><span id="mid"></span><span id="p2"></span></div>
+  <div id="hud"><button id="exit" class="alt" aria-label="Меню">☰</button><span id="p1"></span><span id="mid"></span><span id="p2"></span><button id="mute" class="alt" aria-label="Звук">🔊</button></div>
   <div id="screen">
     <canvas id="cv" width="416" height="416"></canvas>
     <div id="boost"><canvas id="bicon" width="24" height="24"></canvas><div><span id="bname"></span><i id="bbar"></i></div></div>
@@ -358,8 +358,13 @@ function arenaOverlay(now, cx, cy) {
 let ac = null, shells = 0;
 addEventListener('pointerdown', unlock); addEventListener('keydown', unlock);
 function unlock() { try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch {} }
+// вимкнений звук запам'ятовується на цьому пристрої
+let muted = store.get('muted') === '1';
+const showMute = () => { $('mute').textContent = muted ? '🔇' : '🔊'; $('mute').setAttribute('aria-pressed', muted); };
+$('mute').onclick = () => { muted = !muted; store.set('muted', muted ? '1' : '0'); showMute(); };
+showMute();
 function beep(from, to, len, type = 'square', vol = 0.05) {
-  if (!ac || ac.state !== 'running') return;
+  if (muted || !ac || ac.state !== 'running') return;
   const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
   o.type = type; o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(to, t + len);
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
