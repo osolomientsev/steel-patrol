@@ -8,6 +8,7 @@ const { WebSocketServer } = require('ws');
 const T = 32, N = 26, W = N * T;          // город 26x26 кварталов по 32 px
 const DT = 1 / 30;
 const R = 11;                             // радиус дрона
+const HUMAN_HP = 5, AIM_RANGE = 240;      // людям прочнее дрон и сам наводится на ближайшего
 const MAX_DRONES = 10, BOTS = 6, HP = 3;
 const SPEED = 130, BULLET_V = 330, BULLET_LIFE = 0.75;
 const DRAIN_IDLE = 1.0, DRAIN_MOVE = 1.7, DRAIN_CARGO = 0.8, SHOT_COST = 1.5, CHARGE = 34;
@@ -104,7 +105,7 @@ class Room {
 
   spawn(p) {
     const [x, y] = this.spot(OPEN, 220);
-    p.d = { x, y, vx: 0, vy: 0, a: -Math.PI / 2, hp: HP, bat: 100, cd: 0, shield: 2.5, boost: null, boostT: 0, cargo: null };
+    p.d = { x, y, vx: 0, vy: 0, a: -Math.PI / 2, hp: p.bot ? HP : HUMAN_HP, bat: 100, cd: 0, shield: p.bot ? 2.5 : 4, boost: null, boostT: 0, cargo: null };
     p.cam = [x, y];
   }
 
@@ -161,15 +162,15 @@ class Room {
   shoot(i) {
     const p = this.players[i], d = p.d;
     if (d.cd > 0 || d.cargo) return;              // с грузом не стреляют
-    d.cd = d.boost === 'rapid' ? 0.16 : 0.34;
-    // лёгкая доводка: если противник почти по курсу, пуля летит в него
-    let a = d.a, best = 0.3;
-    for (const o of this.players) {
-      if (!o?.d || o === p || dist(d.x, d.y, o.d.x, o.d.y) > 240) continue;
-      const to = Math.atan2(o.d.y - d.y, o.d.x - d.x);
-      const off = Math.abs(Math.atan2(Math.sin(to - d.a), Math.cos(to - d.a)));
-      if (off < best) { best = off; a = to; }
+    d.cd = (d.boost === 'rapid' ? 0.16 : 0.3) * (p.bot ? 2.4 : 1);      // боты стреляют заметно реже
+    // человеку достаточно жать «вогонь»: пуля летит в ближайшего видимого противника
+    let a = d.a, best = AIM_RANGE;
+    if (!p.bot) for (const o of this.players) {
+      if (!o?.d || o === p) continue;
+      const far = dist(d.x, d.y, o.d.x, o.d.y);
+      if (far < best && [0.25, 0.5, 0.75].every(k => !tower(d.x + (o.d.x - d.x) * k, d.y + (o.d.y - d.y) * k))) { best = far; a = Math.atan2(o.d.y - d.y, o.d.x - d.x); }
     }
+    d.a = a;
     d.bat -= SHOT_COST;
     this.bullets.push({ id: this.nextId(), p: i, x: d.x + Math.cos(a) * 14, y: d.y + Math.sin(a) * 14, vx: Math.cos(a) * BULLET_V, vy: Math.sin(a) * BULLET_V, ttl: BULLET_LIFE });
   }
@@ -214,10 +215,10 @@ class Room {
 
     // стрельба: цель близко и не за высоткой; реагируют не мгновенно
     const target = carrier || enemy;
-    const seen = target && !d.cargo && d.bat > 20 && dist(d.x, d.y, target.d.x, target.d.y) < 210 && [0.25, 0.5, 0.75].every(k => !tower(d.x + (target.d.x - d.x) * k, d.y + (target.d.y - d.y) * k));
+    const seen = target && !d.cargo && d.bat > 20 && dist(d.x, d.y, target.d.x, target.d.y) < 160 && !(target.d.shield > 0) && [0.25, 0.5, 0.75].every(k => !tower(d.x + (target.d.x - d.x) * k, d.y + (target.d.y - d.y) * k));
     a.see = seen ? a.see + DT : 0;
-    if (a.see > 0.55 - a.skill * 0.35) {
-      d.a = Math.atan2(target.d.y - d.y, target.d.x - d.x) + rand(-1, 1) * (1 - a.skill) * 0.35;
+    if (a.see > 1.2 - a.skill * 0.5) {                   // боты долго целятся и часто мажут
+      d.a = Math.atan2(target.d.y - d.y, target.d.x - d.x) + rand(-1, 1) * (1 - a.skill * 0.6);
       p.fire = true;
     }
   }
@@ -239,7 +240,7 @@ class Room {
       if (p.bot) this.think(i);
       const d = p.d;
       const moving = Math.hypot(p.jx, p.jy) > 0.15;
-      const max = SPEED * (d.boost === 'turbo' ? 1.45 : 1) * (d.cargo ? 0.82 : 1);
+      const max = SPEED * (p.bot ? 0.8 : 1) * (d.boost === 'turbo' ? 1.45 : 1) * (d.cargo ? 0.82 : 1);
       const jammed = JAM.some(([x, y, r]) => dist(d.x, d.y, x, y) < r);
       const k = 1 - Math.exp(-DT * (jammed ? 1.4 : 6));   // инерция; в помехах дрон слушается с опозданием
       d.vx += (p.jx * max - d.vx) * k; d.vy += (p.jy * max - d.vy) * k;
@@ -266,7 +267,10 @@ class Room {
       if (p.fire || p.tap) { this.shoot(i); p.tap = false; }
 
       const onPad = PADS.some(([x, y]) => dist(d.x, d.y, x, y) < 22);
-      if (onPad) d.bat = Math.min(100, d.bat + CHARGE * DT);
+      if (onPad) {                                     // на площадке и заряд, и ремонт
+        d.bat = Math.min(100, d.bat + CHARGE * DT);
+        if (!p.bot && d.hp < HUMAN_HP && (d.fix = (d.fix || 0) + DT) > 1) { d.fix = 0; d.hp++; }
+      }
       else d.bat -= ((moving ? DRAIN_MOVE : DRAIN_IDLE) + (d.cargo ? DRAIN_CARGO : 0)) * DT;
       if (d.bat <= 0) return this.kill(i, i);           // сел аккумулятор: дрон падает
 
@@ -282,7 +286,7 @@ class Room {
       const b = this.bonuses.find(b => dist(d.x, d.y, b.x, b.y) < 20);
       if (b) {
         if (b.type === 'battery') d.bat = Math.min(100, d.bat + 50);
-        else if (b.type === 'repair') d.hp = HP;
+        else if (b.type === 'repair') d.hp = p.bot ? HP : HUMAN_HP;
         else { d.boost = b.type; d.boostT = BOOST_TIME; }
         this.bonuses = this.bonuses.filter(o => o !== b);
       }

@@ -461,7 +461,7 @@ function drone([p, x, y, a, hp, bat, boost, shield, cargo], now) {
   if (cargo) box(x, y + 18);
   const eighth = ((Math.round(a / (Math.PI / 4)) + 2) % 8 + 8) % 8;                             // 0 = вверх, по часовой
   sprite(eighth % 2 ? SPRITE_DIAG : SPRITE_UP, Math.floor(eighth / 2), x, y, colorOf(p), Math.floor(now / 60) % 2);
-  for (let i = 0; i < hp; i++) rect('#7dff8a', x - 13 + i * 9, y - 24, 7, 3);
+  for (let i = 0; i < hp; i++) rect('#7dff8a', x - (hp * 8 - 2) / 2 + i * 8, y - 24, 6, 3);
   if (shield || boost === 'shield') ring(x, y, 21, Math.floor(now / 120) % 2 ? '#7de2ff' : '#fff');
 }
 
