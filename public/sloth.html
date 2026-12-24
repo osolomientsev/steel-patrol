@@ -27,15 +27,15 @@ button.alt{background:linear-gradient(#5a5590,#37326a 60%,#2a2554);color:#fdf3dc
 #cv{width:100%;height:100%;display:block;image-rendering:pixelated}
 #banner{position:absolute;left:8%;right:8%;top:40%;padding:14px;text-align:center;background:rgba(20,16,46,.92);border:3px solid #ffd66b;border-radius:8px;box-shadow:0 0 0 3px #2a1606;font-weight:800;display:none;flex-direction:column;align-items:center;gap:10px}
 #sub{font-weight:400;font-size:12px;white-space:pre-line}
-#pad{grid-area:pad;position:relative;touch-action:none;min-height:0}
-#cross{position:absolute;left:50%;top:50%;width:132px;height:132px;margin:-66px 0 0 -66px;pointer-events:none}
-#cross i{position:absolute;width:44px;height:44px;background:linear-gradient(#5a5590,#2a2554);border:2px solid #100c28;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:18px}
+#pad{grid-area:pad;position:relative;touch-action:none;min-height:0;container-type:size}
+#cross{--b:min(82px,31cqh,25vw);position:absolute;left:50%;top:50%;width:calc(var(--b)*3);height:calc(var(--b)*3);transform:translate(-50%,-50%);pointer-events:none}
+#cross i{position:absolute;width:var(--b);height:var(--b);background:linear-gradient(#5a5590,#2a2554);border:2px solid #100c28;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:calc(var(--b)*.42)}
 #cross i.on{background:linear-gradient(#ffd66b,#c96a10);color:#2a1606}
-#cross i:nth-child(1){left:44px;top:0;border-radius:8px 8px 0 0}
-#cross i:nth-child(2){left:88px;top:44px;border-radius:0 8px 8px 0}
-#cross i:nth-child(3){left:44px;top:88px;border-radius:0 0 8px 8px}
-#cross i:nth-child(4){left:0;top:44px;border-radius:8px 0 0 8px}
-#cross b{position:absolute;left:44px;top:44px;width:44px;height:44px;background:#37326a}
+#cross i:nth-child(1){left:var(--b);top:0;border-radius:8px 8px 0 0}
+#cross i:nth-child(2){left:calc(var(--b)*2);top:var(--b);border-radius:0 8px 8px 0}
+#cross i:nth-child(3){left:var(--b);top:calc(var(--b)*2);border-radius:0 0 8px 8px}
+#cross i:nth-child(4){left:0;top:var(--b);border-radius:8px 0 0 8px}
+#cross b{position:absolute;left:var(--b);top:var(--b);width:var(--b);height:var(--b);background:#37326a}
 #hint{position:absolute;left:0;right:0;bottom:4px;text-align:center;font-size:11px;opacity:.5;pointer-events:none}
 </style>
 </head>
@@ -334,7 +334,7 @@ zone.addEventListener('pointerdown', e => {
   if (e.target.closest('button')) return;
   pid = e.pointerId; ox = e.clientX; oy = e.clientY;
   const r = $('cross').getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
-  if (Math.abs(dx) < 80 && Math.abs(dy) < 80 && Math.hypot(dx, dy) > 14) { want = -1; turn(toward(dx, dy)); }
+  if (Math.abs(dx) < r.width * 0.65 && Math.abs(dy) < r.height * 0.65 && Math.hypot(dx, dy) > 14) { want = -1; turn(toward(dx, dy)); }
 });
 zone.addEventListener('pointermove', e => {
   if (e.pointerId !== pid) return;
