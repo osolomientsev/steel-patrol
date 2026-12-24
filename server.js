@@ -4,7 +4,8 @@ const fs = require('fs');
 const { WebSocketServer } = require('ws');
 const sloth = require('./sloth');
 
-const pages = { '/': 'index', '/loop': 'loop', '/sloth': 'sloth' };
+// дрони та «Петлю» вимкнено: файли лежать у public, але не віддаються
+const pages = { '/': 'sloth', '/sloth': 'sloth' };
 for (const k in pages) pages[k] = fs.readFileSync(__dirname + '/public/' + pages[k] + '.html');
 const server = http.createServer((req, res) => {
   const page = pages[req.url.split('?')[0]];
