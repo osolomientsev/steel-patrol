@@ -9,9 +9,6 @@
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "dependencies": {
-    "ws": "^8.23.4"
-  },
   "engines": {
     "node": ">=20"
   }
