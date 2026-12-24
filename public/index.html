@@ -434,14 +434,19 @@ const SPRITE_DIAG = [
   '...rrr.....',
   '...rRr.....'];
 function sprite(rows, turn, x, y, color, blink) {
-  const n = rows.length, P = 3;
+  const n = rows.length, P = 3, dots = [];
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const ch = rows[j][i];
     if (!ch || ch === '.') continue;
     let a = i, b = j;
     for (let t = 0; t < turn; t++) [a, b] = [n - 1 - b, a];
-    const c = ch === 'r' ? (blink ? '#8b97b5' : '#56627f') : ch === 'R' ? (blink ? '#56627f' : '#eef1f7') : ch === 'a' ? '#8b97b5' : ch === 'k' ? '#000' : ch === 'w' ? '#fff' : color;
-    rect(c, x - n * P / 2 + a * P, y - n * P / 2 + b * P, P, P);
+    dots.push([ch, x - n * P / 2 + a * P, y - n * P / 2 + b * P]);
+  }
+  for (const [, px, py] of dots) rect('#000', px - 2, py - 2, P + 4, P + 4);      // чорний контур, щоб дрон не губився на траві
+  for (const [ch, px, py] of dots) {
+    // лопаті кольору дрона, блимають білим: видно, що крутяться
+    const c = ch === 'r' ? color : ch === 'R' ? (blink ? '#fff' : color) : ch === 'a' ? '#8b97b5' : ch === 'k' ? '#000' : ch === 'w' ? '#fff' : color;
+    rect(c, px, py, P, P);
   }
 }
 function ring(x, y, r, color) {                        // квадратная пиксельная рамка с уголками
