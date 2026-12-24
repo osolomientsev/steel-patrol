@@ -578,10 +578,10 @@ function sparks(i, color) {
 function praise(text) { const w = document.createElement('div'); w.className = 'word'; w.textContent = text; $('board').append(w); setTimeout(() => w.remove(), 760); }
 const cheer = () => { const h = $('m3hero'); h.classList.remove('jump'); h.offsetWidth; h.classList.add('jump'); };
 function openGate(level, fails = 0) {
-  show('m3'); M = null; const start = fresh(); M = { g: start, sp: Array(36).fill(0), got: 0, goal: 30 + level * 2, moves: 14, sel: -1, busy: false, level, fails };
+  show('m3'); M = null; const start = fresh(); M = { g: start, sp: Array(36).fill(0), got: 0, goal: 38 + level * 2, moves: 12, sel: -1, busy: false, level, fails };
   const g = $('m3hero').getContext('2d'); g.clearRect(0, 0, 32, 32); g.drawImage(slothArt[0].walk[2][0], 0, 0);
   $('m3lv').textContent = 'Щоб пройти на рівень ' + (level + 1); $('m3win').className = '';
-  $('m3go').hidden = true; $('m3skip').hidden = fails < 2; $('m3tip').hidden = false; deal(); status();
+  $('m3go').hidden = true; $('m3skip').hidden = fails < 3; $('m3tip').hidden = false; deal(); status();
 }
 const pause = ms => new Promise(ok => setTimeout(ok, ms));
 function exchange(m, a, b) { swap(m.g, a, b); swap(m.el, a, b); swap(m.sp, a, b); for (const i of [a, b]) place(m.el[i], i % 6, i / 6 | 0); }
@@ -625,7 +625,7 @@ async function play(a, b) {
 function finale(m, won) {
   if (!won) m.fails++;
   $('m3win').className = 'on'; $('m3win').firstChild.textContent = won ? 'Браму відчинено!' : 'Ще трохи!'; $('m3win').lastChild.textContent = won ? '🏆' : '🥭';
-  $('m3tip').hidden = true; $('m3go').hidden = false; $('m3go').textContent = won ? 'На рівень ' + (m.level + 1) : 'Ще спроба'; $('m3skip').hidden = won || m.fails < 2;
+  $('m3tip').hidden = true; $('m3go').hidden = false; $('m3go').textContent = won ? 'На рівень ' + (m.level + 1) : 'Ще спроба'; $('m3skip').hidden = won || m.fails < 3;
   if (won) { cheer(); [0, 1, 2, 3, 4].forEach(i => tone(523 + i * 130, 600 + i * 150, 0.16, 'triangle', 0.08, i * 0.09)); for (let k = 0; k < 14; k++) setTimeout(() => m === M && sparks(Math.random() * 36 | 0, COLORS[k % 5]), k * 90); }
 }
 let from = null;
@@ -648,8 +648,12 @@ $('m3go').onclick = () => M.got >= M.goal ? nextLevel() : openGate(M.level, M.fa
 $('m3skip').onclick = nextLevel;
 $('m3map').onclick = () => { quit(); openMap(); };
 $('go').onclick = () => { if (S.level < 12) openGate(S.level); else { quit(); openMap(); } };
-$('freeze').onclick = () => ws.send(JSON.stringify({ t: 'freeze' }));
-$('peel').onclick = () => ws.send(JSON.stringify({ t: 'banana' }));
+// кнопки під пальцем: на телефоні «click» тут не приходить (touchstart у #pad скасовано), тому слухаємо pointerdown
+for (const [id, t] of [['freeze', 'freeze'], ['peel', 'banana']]) {
+  const send = () => ws.send(JSON.stringify({ t }));
+  $(id).addEventListener('pointerdown', send);
+  $(id).onclick = e => { if (!e.detail) send(); };                                 // клавіатура
+}
 $('again').onclick = () => ws.send(JSON.stringify({ t: 'again' }));
 $('inv').onclick = async () => {
   const url = SITE + '/#r=' + code;
