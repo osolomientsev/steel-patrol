@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Петля</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+html,body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none;touch-action:none;background:#12161f;color:#eef1f7;font-family:ui-monospace,Menlo,Consolas,monospace}
+#game{position:fixed;inset:0;display:grid;grid-template:"hud hud" auto "screen screen" auto "pad fire" 1fr / 1fr 1fr;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#hud{grid-area:hud;display:flex;justify-content:space-between;padding:10px;font-size:14px}
+#screen{grid-area:screen;position:relative;justify-self:center;width:min(100vw,58vh);width:min(100vw,58dvh);aspect-ratio:1}
+canvas{width:100%;height:100%;display:block;image-rendering:pixelated}
+#overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px;text-align:center;background:rgba(5,8,14,.84);overflow:auto}
+#overlay b{font-size:26px;color:#ffb224;text-shadow:3px 3px 0 #7a3b00}
+#sub{white-space:pre-line;font-size:13px;line-height:1.55}
+button{font:inherit;font-weight:700;border:0;background:#ffb224;color:#1a1200;padding:12px 18px;width:min(240px,100%);box-shadow:inset -4px -4px 0 rgba(0,0,0,.28),inset 4px 4px 0 rgba(255,255,255,.18)}
+button.alt{background:#2b3447;color:#eef1f7}
+[hidden]{display:none!important}
+#pad{grid-area:pad;position:relative;touch-action:none;min-height:0}
+#joy{position:absolute;left:50%;top:50%;width:150px;height:150px;margin:-75px 0 0 -75px;background:rgba(43,52,71,.55);border:2px solid #3a4560;pointer-events:none}
+#knob{position:absolute;left:45px;top:45px;width:60px;height:60px;background:#56627f;border:2px solid #8b97b5}
+#fire{grid-area:fire;display:flex;align-items:center;justify-content:center;touch-action:none;min-height:0}
+#fire span{display:flex;align-items:center;justify-content:center;width:min(44vw,180px);aspect-ratio:1;background:rgba(229,72,77,.4);border:2px solid #ff787c;pointer-events:none}
+#fire.on span{background:rgba(229,72,77,.8)}
+@media (orientation:landscape){#game{grid-template:"pad hud fire" auto "pad screen fire" 1fr / 1fr auto 1fr}#screen{width:min(84vh,56vw);width:min(84dvh,56vw)}#fire span{width:min(21vw,180px)}}
+</style>
+</head>
+<body>
+<div id="game">
+  <div id="hud"><span id="round"></span><span id="time"></span><span id="score"></span></div>
+  <div id="screen">
+    <canvas id="cv" width="416" height="416"></canvas>
+    <div id="overlay"><b id="title">ПЕТЛЯ</b><div id="sub">6 раундів по 10 секунд.
+Кожен раунд минулі бійці точно повторюють те, що ти робив.
+Збий ворога раніше, ніж він вистрілив, і історія зміниться.
+Крапки показують, куди зараз піде ворог.
+Перемагає той, у кого після 6-го раунду більше живих.</div><button id="go">Грати</button><button id="replay" class="alt" hidden>Повтор останньої битви</button></div>
+  </div>
+  <div id="pad"><div id="joy"><div id="knob"></div></div></div>
+  <div id="fire"><span>ВОГОНЬ</span></div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const ctx = $('cv').getContext('2d');
+const W = 416, C = 32, DT = 1 / 60, TICKS = 600, ROUNDS = 6, SPEED = 95, SHOT = 250, R = 10;
+const MAP = [
+  '.............',
+  '.............',
+  '..##.....##..',
+  '..#.......#..',
+  '......#......',
+  '.............',
+  '.##..###..##.',
+  '.............',
+  '......#......',
+  '..#.......#..',
+  '..##.....##..',
+  '.............',
+  '.............'];
+const wall = (x, y) => x < 0 || y < 0 || x >= W || y >= W || MAP[Math.floor(y / C)][Math.floor(x / C)] === '#';
+const blocked = (x, y) => [[-R, -R], [R, -R], [-R, R], [R, R]].some(([a, b]) => wall(x + a, y + b));
+const SPOTS = [6, 3, 9, 1, 11, 5].map(c => c * C + 16);
+const spawn = (team, i) => ({ x: SPOTS[i], y: team ? 20 : W - 20, a: team ? Math.PI / 2 : -Math.PI / 2 });
+
+// ---- симуляція: все залежить тільки від записаних натискань, тому минуле повторюється точно ----
+let tapes = [[], []], units = [], bullets = [], sparks = [], tick = 0, round = 0, mode = 'idle', replaying = false, wait = 0;
+// натискання одного такту: напрямок (-1 стоїть, інакше 0..31) і вогонь
+const pack = (x, y, f) => (Math.hypot(x, y) < 0.2 ? 32 : ((Math.round(Math.atan2(y, x) / (Math.PI / 16)) + 32) % 32)) + (f ? 64 : 0);
+function setup() {
+  units = []; bullets = []; sparks = []; tick = 0;
+  for (let i = 0; i <= round; i++) for (const team of [0, 1]) units.push({ team, i, ...spawn(team, i), alive: true, cd: 0.4 });
+}
+function move(u, input) {
+  const dir = input & 63;
+  if (dir === 32) return;
+  u.a = dir * Math.PI / 16;
+  const dx = Math.cos(u.a) * SPEED * DT, dy = Math.sin(u.a) * SPEED * DT;
+  if (!blocked(u.x + dx, u.y)) u.x += dx;
+  if (!blocked(u.x, u.y + dy)) u.y += dy;
+}
+function step() {
+  for (const u of units) {
+    const live = !replaying && u.i === round;
+    let input = live ? (u.team ? brain(u) : pack(jx, jy, fire)) : tapes[u.team][u.i][tick];
+    if (live) tapes[u.team][u.i][tick] = input;
+    move(u, input);
+    u.cd -= DT;
+    if ((input & 64) && u.cd <= 0 && u.alive) {                  // загиблий далі рухається як тінь, але не стріляє
+      u.cd = 0.6;
+      bullets.push({ x: u.x, y: u.y, vx: Math.cos(u.a) * SHOT, vy: Math.sin(u.a) * SHOT, team: u.team });
+      if (u.i === round) beep(700, 200, 0.07);
+    }
+  }
+  bullets = bullets.filter(b => {
+    b.x += b.vx * DT; b.y += b.vy * DT;
+    if (wall(b.x, b.y)) return false;
+    const u = units.find(u => u.alive && u.team !== b.team && Math.hypot(u.x - b.x, u.y - b.y) < R + 3);
+    if (!u) return true;
+    u.alive = false; sparks.push({ x: u.x, y: u.y, age: 0 }); beep(180, 40, 0.25, 'sawtooth');
+    return false;
+  });
+  if (++tick >= TICKS) finish();
+}
+const alive = team => units.filter(u => u.team === team && u.alive).length;
+function finish() {
+  mode = 'idle'; release();
+  const me = alive(0), foe = alive(1), last = round === ROUNDS - 1;
+  $('overlay').hidden = false;
+  $('replay').hidden = !last;
+  if (last) {
+    $('title').textContent = me > foe ? 'ПЕРЕМОГА' : me < foe ? 'ПОРАЗКА' : 'НІЧИЯ';
+    $('sub').textContent = 'Живих: твоїх ' + me + ', ворожих ' + foe;
+    $('go').textContent = 'Ще партію';
+  } else {
+    $('title').textContent = 'Раунд ' + (round + 1) + ' зіграно';
+    $('sub').textContent = 'Живих: твоїх ' + me + ', ворожих ' + foe + '\nДалі час відмотується назад, і виходить новий боєць.';
+    $('go').textContent = 'Раунд ' + (round + 2);
+  }
+}
+function begin() { setup(); mode = 'ready'; wait = 1.6; $('overlay').hidden = true; }
+let started = false;
+$('go').onclick = () => {
+  replaying = false;
+  if (!started || round === ROUNDS - 1) { started = true; round = 0; tapes = [[], []]; }
+  else round++;
+  tapes[0][round] = []; tapes[1][round] = [];
+  plan(); begin();
+};
+$('replay').onclick = () => { replaying = true; begin(); };
+
+// ---- бот ----
+let bot = {};
+function plan() { bot = { think: 0, x: 0, y: 0, f: false }; }
+const sees = (a, b) => { for (let k = 0.1; k < 1; k += 0.1) if (wall(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k)) return false; return true; };
+function brain(u) {
+  if ((bot.think -= DT) > 0) return pack(bot.x, bot.y, bot.f);
+  bot.think = 0.18 + Math.random() * 0.2;
+  const foes = units.filter(o => o.team !== u.team && o.alive).sort((a, b) => Math.hypot(a.x - u.x, a.y - u.y) - Math.hypot(b.x - u.x, b.y - u.y));
+  const t = foes[0];
+  bot.f = false;
+  const danger = bullets.find(b => b.team !== u.team && Math.hypot(b.x - u.x, b.y - u.y) < 80 && (u.x - b.x) * b.vx + (u.y - b.y) * b.vy > 0);
+  if (danger && Math.random() < 0.5) { bot.x = -danger.vy; bot.y = danger.vx; }
+  else if (t && sees(u, t) && Math.random() < 0.7) {
+    const miss = (Math.random() - 0.5) * 0.35, a = Math.atan2(t.y - u.y, t.x - u.x) + miss;
+    bot.x = Math.cos(a); bot.y = Math.sin(a); bot.f = true;
+  } else if (t && Math.random() < 0.5) { bot.x = Math.sign(t.x - u.x + (Math.random() - 0.5) * 120); bot.y = Math.random() < 0.6 ? Math.sign(t.y - u.y) : 0; }
+  else { const a = Math.random() * 7; bot.x = Math.cos(a); bot.y = Math.sin(a); }
+  return pack(bot.x, bot.y, bot.f);
+}
+
+// ---- малювання ----
+const rect = (c, x, y, w, h) => { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); };
+function fighter(u) {
+  const x = Math.round(u.x), y = Math.round(u.y), mine = u.i === round;
+  const body = u.team ? (mine ? '#ff5c6c' : '#a8434d') : (mine ? '#ffd23f' : '#a88a2e');
+  ctx.globalAlpha = u.alive ? 1 : 0.22;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(Math.round(u.a / (Math.PI / 4)) * Math.PI / 4);
+  rect('#000', -12, -12, 24, 24); rect('#4a5061', -11, -11, 22, 5); rect('#4a5061', -11, 6, 22, 5);
+  rect(body, -8, -7, 16, 14); rect('#000', -4, -4, 8, 8); rect('#fff', -2, -2, 4, 4); rect(body, 3, -2, 12, 4);
+  ctx.restore();
+  if (mine && u.team === 0 && u.alive) { for (const [a, b] of [[-17, -17], [11, -17], [-17, 14], [11, 14]]) rect('#fff', x + a, y + b, 6, 3); }
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center';
+  ctx.fillText(mine && u.team === 0 && !replaying ? 'ТИ' : u.i + 1, x, y - 16);
+  ctx.globalAlpha = 1;
+}
+function draw() {
+  for (let y = 0; y < 13; y++) for (let x = 0; x < 13; x++) {
+    rect((x + y) % 2 ? '#1b2230' : '#1e2636', x * C, y * C, C, C);
+    if (MAP[y][x] === '#') { rect('#8a4b32', x * C, y * C, C, C); for (let k = 0; k < C; k += 8) { rect('#4a2517', x * C, y * C + k + 6, C, 2); rect('#4a2517', x * C + (k % 16 ? 8 : 22), y * C + k, 2, 8); } }
+  }
+  // куди піде ворожий привид у найближчу секунду
+  if (mode !== 'idle' && !replaying) for (const u of units) {
+    if (!u.team || u.i === round || !u.alive) continue;
+    const ghost = { x: u.x, y: u.y, a: u.a };
+    for (let k = tick; k < Math.min(tick + 60, TICKS); k++) { move(ghost, tapes[1][u.i][k]); if ((k - tick) % 12 === 11) rect('rgba(255,92,108,.7)', ghost.x - 2, ghost.y - 2, 4, 4); }
+  }
+  for (const u of units) if (!u.alive) fighter(u);
+  for (const u of units) if (u.alive) fighter(u);
+  for (const b of bullets) { rect('#000', b.x - 5, b.y - 5, 10, 10); rect(b.team ? '#ff9aa2' : '#fff3b0', b.x - 3, b.y - 3, 6, 6); }
+  sparks = sparks.filter(s => (s.age += DT) < 0.4);
+  for (const s of sparks) for (let i = 0; i < 8; i++) rect('#ffb224', s.x + Math.cos(i * 0.785) * s.age * 90 - 3, s.y + Math.sin(i * 0.785) * s.age * 90 - 3, 6, 6);
+  if (mode === 'ready') { rect('rgba(0,0,0,.6)', 108, 186, 200, 40); ctx.fillStyle = '#fff'; ctx.font = 'bold 18px monospace'; ctx.textAlign = 'center'; ctx.fillText(replaying ? 'ПОВТОР' : 'РАУНД ' + (round + 1) + '…', 208, 212); }
+  if (mode === 'play') rect('#ffb224', 0, 0, W * (1 - tick / TICKS), 5);
+  $('round').textContent = 'Раунд ' + (round + 1) + '/' + ROUNDS;
+  $('time').textContent = Math.ceil((TICKS - tick) * DT) + 'с';
+  $('score').textContent = 'Ти ' + alive(0) + ' : ' + alive(1) + ' Бот';
+}
+let last = performance.now(), acc = 0;
+function frame(now) {
+  acc += Math.min(0.1, (now - last) / 1000); last = now;
+  while (acc >= DT) {
+    acc -= DT;
+    if (document.hidden) continue;
+    if (mode === 'ready' && (wait -= DT) <= 0) mode = 'play';
+    else if (mode === 'play') step();
+  }
+  draw(); requestAnimationFrame(frame);
+}
+
+// ---- звук і керування ----
+let ac = null;
+addEventListener('pointerdown', () => { try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch {} });
+function beep(from, to, len, type = 'square') {
+  if (!ac || ac.state !== 'running') return;
+  const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
+  o.type = type; o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(to, t + len);
+  g.gain.setValueAtTime(0.04, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + len);
+}
+let jx = 0, jy = 0, fire = false, padId = null, ox = 0, oy = 0;
+const REACH = 46;
+function padMove(e) {
+  let dx = e.clientX - ox, dy = e.clientY - oy;
+  const len = Math.hypot(dx, dy);
+  if (len > REACH) { ox += dx * (1 - REACH / len); oy += dy * (1 - REACH / len); dx *= REACH / len; dy *= REACH / len; place(); }
+  $('knob').style.transform = `translate(${dx}px,${dy}px)`;
+  jx = len < 8 ? 0 : dx / REACH; jy = len < 8 ? 0 : dy / REACH;
+}
+function place() { const r = $('pad').getBoundingClientRect(); $('joy').style.left = ox - r.left + 'px'; $('joy').style.top = oy - r.top + 'px'; }
+function padEnd() { padId = null; jx = jy = 0; $('knob').style.transform = ''; $('joy').style.left = $('joy').style.top = ''; }
+$('pad').onpointerdown = e => { padId = e.pointerId; $('pad').setPointerCapture(padId); ox = e.clientX; oy = e.clientY; place(); padMove(e); };
+$('pad').onpointermove = e => { if (e.pointerId === padId) padMove(e); };
+$('pad').onpointerup = $('pad').onpointercancel = e => { if (e.pointerId === padId) padEnd(); };
+const setFire = f => { fire = f; $('fire').classList.toggle('on', f); };
+$('fire').onpointerdown = e => { $('fire').setPointerCapture(e.pointerId); setFire(true); };
+$('fire').onpointerup = $('fire').onpointercancel = () => setFire(false);
+const KEYS = { ArrowUp: [0, -1], ArrowRight: [1, 0], ArrowDown: [0, 1], ArrowLeft: [-1, 0] };
+const held = new Set();
+const keys = () => { jx = 0; jy = 0; for (const k of held) { jx += KEYS[k][0]; jy += KEYS[k][1]; } };
+addEventListener('keydown', e => { if (e.code in KEYS) { e.preventDefault(); held.add(e.code); keys(); } if (e.code === 'Space') { e.preventDefault(); setFire(true); } });
+addEventListener('keyup', e => { if (held.delete(e.code)) keys(); if (e.code === 'Space') setFire(false); });
+function release() { held.clear(); padEnd(); setFire(false); }
+addEventListener('blur', release);
+for (const t of ['gesturestart', 'dblclick', 'contextmenu']) document.addEventListener(t, e => e.preventDefault(), { passive: false });
+for (const id of ['pad', 'fire']) $(id).addEventListener('touchstart', e => e.preventDefault(), { passive: false });
+setup(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>
