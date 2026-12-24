@@ -112,6 +112,8 @@ function think(r, e) {
 function move(r, e, speed) {
   let left = speed * DT;
   if (e.p > 0 && e.want === (e.dir + 2) % 4) { e.cx += DIRS[e.dir][0]; e.cy += DIRS[e.dir][1]; e.p = 1 - e.p; e.dir = e.want; }   // розворот будь-коли
+  // трохи запізнився з поворотом: якщо щойно проминув розвилку, все одно повертаємо
+  if (e.human && e.p > 0 && e.p < 0.4 && e.want >= 0 && e.want % 2 !== e.dir % 2 && free(r, e.cx + DIRS[e.want][0], e.cy + DIRS[e.want][1])) { e.p = 0; e.dir = e.want; }
   while (left > 1e-6) {
     if (e.p === 0) {
       if (!e.human) e.want = think(r, e);

@@ -293,7 +293,7 @@ requestAnimationFrame(draw);
 // ---- керування: проведи пальцем (або натисни на хрестовину) ----
 let want = -1, pid = null, ox = 0, oy = 0;
 function turn(d) {
-  if (d !== want || Math.random() < 0.1) ws?.readyState === 1 && ws.send(JSON.stringify({ t: 'd', d }));
+  ws?.readyState === 1 && ws.send(JSON.stringify({ t: 'd', d }));       // шлемо щоразу: після нового раунду сервер забуває напрямок
   want = d; [...$('cross').querySelectorAll('i')].forEach((el, i) => el.classList.toggle('on', i === d));
 }
 const toward = (dx, dy) => Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0);
@@ -307,7 +307,7 @@ zone.addEventListener('pointerdown', e => {
 zone.addEventListener('pointermove', e => {
   if (e.pointerId !== pid) return;
   const dx = e.clientX - ox, dy = e.clientY - oy;
-  if (Math.hypot(dx, dy) < 14) return;
+  if (Math.hypot(dx, dy) < 10) return;
   turn(toward(dx, dy)); ox = e.clientX; oy = e.clientY;
 });
 for (const t of ['pointerup', 'pointercancel']) zone.addEventListener(t, () => pid = null);
