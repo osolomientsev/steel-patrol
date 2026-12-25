@@ -10,26 +10,71 @@ const MODS = ['', '', '', 'f', 'a', 't', 'fa', '', 'a', 'ft', 'ga', 'fga', 'ga']
 const MAX_LIVES = 5, LIMIT = 135, EXTRA = 45;
 const pick = a => a[Math.random() * a.length | 0];
 
-function maze() {
-  const m = Array.from({ length: H }, () => Array(W).fill(1));
-  const open = (x, y) => { m[y][x] = 0; m[y][W - 1 - x] = 0; };      // дзеркально, щоб було чесно
-  const seen = new Set(['1,1']), stack = [[1, 1]];
-  open(1, 1);
-  while (stack.length) {
-    const [x, y] = stack[stack.length - 1];
-    const next = DIRS.map(([a, b]) => [x + a * 2, y + b * 2]).filter(([a, b]) => a >= 1 && a <= 9 && b >= 1 && b <= H - 2 && !seen.has(a + ',' + b));
-    if (!next.length) { stack.pop(); continue; }
-    const [a, b] = pick(next);
-    seen.add(a + ',' + b); open((x + a) / 2, (y + b) / 2); open(a, b); stack.push([a, b]);
-  }
-  for (let y = 1; y < H - 1; y += 2) for (let x = 1; x <= 9; x += 2) {       // без тупиків: інакше не втекти
-    let ways = DIRS.filter(([a, b]) => m[y + b][x + a] === 0).length;
-    while (ways < 2) {
-      const [a, b] = pick(DIRS.filter(([a, b]) => m[y + b][x + a] && x + a * 2 > 0 && x + a * 2 < W && y + b * 2 > 0 && y + b * 2 < H));
-      open(x + a, y + b); ways++;
+// у кожного рівня свій тип лабіринту. Вузли: i = 0..4 (ліва половина, права дзеркальна), j = 0..12 згори вниз.
+// Ребро між вузлами: h = горизонтальне. weight: що менше, то раніше прокладається; wall: сюди ходу немає; all: прокладається завжди.
+// кільця: три вкладені прямокутні доріжки вгорі й унизу, з випадковими проходами між ними
+function rings(open) {
+  for (const top of [1, 15]) {
+    for (let k = 0; k < 3; k++) {
+      const x0 = 1 + k * 2, y0 = top + k * 2, y1 = top + 10 - k * 2;
+      for (let x = x0; x <= 9; x++) { open(x, y0); open(x, y1); }
+      for (let y = y0; y <= y1; y++) open(x0, y);
+      if (!k) continue;
+      const ways = [[2 * k, y0 + (Math.random() * ((y1 - y0) / 2 + 1) | 0) * 2], [pick([5, 7, 9].filter(x => x >= x0)), y0 - 1], [pick([5, 7, 9].filter(x => x >= x0)), y1 + 1]];
+      ways.splice(Math.random() * 3 | 0, 1);
+      for (const [x, y] of ways) open(x, y);
     }
   }
+  for (let x = 1; x <= 9; x++) open(x, 13);
+  for (const x of [1, 9]) { open(x, 12); open(x, 14); }
+}
+const gate = (i, j, h) => !h && (j === 3 || j === 8);                        // межі між чертогами
+const SHAPES = [
+  { name: 'Садові стежки' },
+  { name: 'Довгі алеї', weight: (i, j, h) => h ? 0 : 1 },
+  { name: 'Бамбуковий гай', weight: (i, j, h) => h ? 1 : 0 },
+  { name: 'Кільця', carve: rings },
+  { name: 'Альтанки', rooms: [[1, 3, 5, 7], [1, 17, 5, 21], [7, 7, 9, 9], [7, 21, 9, 23]] },
+  { name: 'Колонна зала', all: (i, j) => j >= 3 && j <= 9 && !(j === 9 && i % 2) && !(j === 3 && i % 2) },
+  { name: 'Крижаний ставок', rooms: [[5, 7, 9, 11], [5, 15, 9, 19], [1, 11, 3, 15]] },
+  { name: 'Квартали', all: () => true, hole: (i, j) => i % 2 === 1 && j % 3 !== 0 },
+  { name: 'Великі клумби', hole: (i, j) => (i === 1 || i === 2) && (j === 3 || j === 4 || j === 8 || j === 9), rooms: [] },
+  { name: 'Три чертоги', wall: (i, j, h) => gate(i, j, h) && i !== 0 && i !== 4, all: (i, j, h) => !h && (j % 5 === 1) },
+  { name: 'Зигзаги', weight: (i, j, h) => ((i + j) % 2 === 0) === h ? 0 : 1 },
+  { name: 'Тронна зала', rooms: [[5, 9, 9, 17]], all: (i, j, h) => (i === 0 && !h) || (h && (j === 0 || j === 12)) },
+];
+
+function maze(shape) {
+  const m = Array.from({ length: H }, () => Array(W).fill(1));
+  const open = (x, y) => { m[y][x] = 0; m[y][W - 1 - x] = 0; };      // дзеркально, щоб було чесно
+  const { weight, all, wall, hole, carve } = shape, edges = [], up = {};
+  const find = k => up[k] === undefined || up[k] === k ? k : (up[k] = find(up[k]));
+  for (let i = 0; !carve && i < 5; i++) for (let j = 0; j < 13; j++) {
+    if (hole?.(i, j)) continue;
+    for (const h of [true, false]) {
+      const [a, b] = h ? [i + 1, j] : [i, j + 1];
+      if (a > 4 || b > 12 || hole?.(a, b) || wall?.(i, j, h)) continue;
+      edges.push({ i, j, h, a, b, x: i * 2 + 1, y: j * 2 + 1, w: (weight ? weight(i, j, h) : 0) + Math.random() * 0.6 });
+    }
+  }
+  for (const e of edges.sort((p, q) => p.w - q.w)) {                 // з’єднуємо все, без замкнених шматків
+    const p = find(e.i + ',' + e.j), q = find(e.a + ',' + e.b), must = all?.(e.i, e.j, e.h);
+    if (p === q && !must) continue;
+    up[p] = q; up[q] = q;
+    open(e.x, e.y); open(e.x + (e.h ? 1 : 0), e.y + (e.h ? 0 : 1)); open(e.a * 2 + 1, e.b * 2 + 1);
+  }
+  shape.carve?.(open);
+  for (const [x0, y0, x1, y1] of shape.rooms || []) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) open(x, y);
   for (let x = 6; x <= 12; x++) m[13][x] = 0;                                  // двір сторожів
+  const at = (x, y) => y >= 0 && y < H && x >= 0 && x < W && !m[y][x];
+  for (let again = true; again;) {                                    // без тупиків: інакше не втекти
+    again = false;
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x <= 9; x++) {
+      if (m[y][x] || DIRS.filter(([a, b]) => at(x + a, y + b)).length > 1) continue;
+      const more = edges.filter(e => { const mx = e.x + (e.h ? 1 : 0), my = e.y + (e.h ? 0 : 1); return m[my][mx] && ((e.x === x && e.y === y) || (e.a * 2 + 1 === x && e.b * 2 + 1 === y) || (x === 9 && e.h && e.a === 4 && e.y === y)); });
+      if (more.length) { const e = pick(more); open(e.x + (e.h ? 1 : 0), e.y + (e.h ? 0 : 1)); again = true; }
+    }
+  }
   return m;
 }
 const free = (r, x, y) => y >= 0 && y < H && x >= 0 && x < W && !r.maze[y][x];
@@ -56,7 +101,8 @@ function decorate(r) {
 }
 
 function setup(r) {
-  r.maze = maze(); r.items = Array(W * H).fill(' '); r.ids = 0; r.ents = [];
+  r.shape = r.mode === 'classic' ? SHAPES[(r.level - 1) % SHAPES.length] : pick(SHAPES);
+  r.maze = maze(r.shape); r.items = Array(W * H).fill(' '); r.ids = 0; r.ents = [];
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     if (!r.maze[y][x] && !(y === 13 && x > 4 && x < 14)) r.items[y * W + x] = '.';
   }
@@ -255,7 +301,7 @@ function snapshot(r) {
     scared: r.ents.some(e => !e.kind && e.power > 0) };
   if (r.mode === 'classic') Object.assign(s, { mods: r.mods, secs: Math.round(r.clock), left: Math.ceil(r.left), hurt: r.hurt, alarm: r.alarm });
   if (full) { s.items = r.items.join(''); r.sent = r.ver; }
-  if (fresh) { s.maze = r.maze.flat().join(''); s.deco = r.deco.join(''); r.sentMaze = r.maze; }        // лабіринт лише раз на рівень
+  if (fresh) { s.maze = r.maze.flat().join(''); s.deco = r.deco.join(''); s.shape = r.shape.name; r.sentMaze = r.maze; }        // лабіринт лише раз на рівень
   return s;
 }
 const send = (ws, m) => ws.readyState === 1 && ws.bufferedAmount < 30000 && ws.send(JSON.stringify(m));

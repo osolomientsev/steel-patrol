@@ -23,7 +23,7 @@ const Save = (() => {
 const unlocked = () => Math.min(12, Math.max(1, Number(store.get('level')) || 1));
 const pieces = () => new Set((store.get('pieces') || '').split(',').filter(Boolean).map(Number));
 const NEED = [0, 5, 11, 17];                                          // зірок, щоб відкрити світ
-const PAR = n => n === 12 ? 170 : 100;                                // секунд на третю зірку
+const PAR = n => n === 12 ? 170 : 115;                                // секунд на третю зірку
 const GATES = [null, 'catch', 'slice', 'match', 'pairs', 'sneak', 'lights', 'lock', 'puzzle', 'slice', 'sneak', 'match'];
 
 // ---- звук і вібрація ----
