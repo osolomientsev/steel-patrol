@@ -1,5 +1,5 @@
 // сторінка гри зберігається в телефоні, щоб відкриватися без інтернету
-const CACHE = 'sloth-v11', FILES = ['/', '/engine.js', '/manifest.json', '/icon.png'];
+const CACHE = 'sloth-v20', FILES = ['/', '/engine.js', '/games.js', '/meta.js', '/boot.js', '/manifest.json', '/icon.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {

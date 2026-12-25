@@ -5,6 +5,9 @@ const HOME = [[9, 13], [7, 13], [11, 13]], START = [[9, 25], [1, 19], [17, 19], 
 const CORNERS = [[1, 1], [17, 1], [1, 25], [17, 25]];
 const BOT_NAMES = ['Соня', 'Мокко', 'Банзай', 'Ківі', 'Тофу', 'Борщик'];
 const rooms = new Map();
+// чим далі рівень, тим більше випробувань: f туман, t таймер, g зайвий сторож, a тривога (сторожі прискорюються наприкінці)
+const MODS = ['', '', '', 'f', 'a', 't', 'fa', '', 'a', 'ft', 'ga', 'fga', 'ga'];
+const MAX_LIVES = 5, LIMIT = 135, EXTRA = 45;
 const pick = a => a[Math.random() * a.length | 0];
 
 function maze() {
@@ -42,7 +45,8 @@ const place = e => { [e.cx, e.cy] = e.kind ? HOME[e.n % 3] : START[e.n]; e.p = 0
 function decorate(r) {
   r.deco = Array(W * H).fill('.'); r.peels = []; r.bananas = 0; r.cool = 0; r.piece = null; r.pieceT = 0; r.gotPiece = false; r.pepperT = 0;
   if (r.mode !== 'classic') return;
-  r.world = (r.level - 1) / 3 | 0; r.lives = 3;
+  r.world = (r.level - 1) / 3 | 0;
+  r.mods = MODS[r.level]; r.clock = 0; r.left = r.mods.includes('t') ? LIMIT : 0; r.hurt = 0; r.alarm = false;
   const cells = [];
   for (let i = 0; i < W * H; i++) if (r.items[i] === '.' && Math.abs(i % W - 9) + Math.abs((i / W | 0) - 25) > 3) cells.push(i);
   const take = () => cells.splice(Math.random() * cells.length | 0, 1)[0];
@@ -68,7 +72,7 @@ function setup(r) {
     const turn = r.mode === 'hunt' ? r.round % Math.max(2, h.length) : 0;
     r.ents.push(entity(r, 0, 0, h[turn]));
     const others = h.filter((_, i) => i !== turn);
-    for (let i = 0; i < (r.mode === 'classic' && r.level < 3 ? 2 : 3); i++) r.ents.push(entity(r, 1, i, others[i]));
+    for (let i = 0; i < (r.mode !== 'classic' ? 3 : r.level < 3 ? 2 : r.mods.includes('g') ? 4 : 3); i++) r.ents.push(entity(r, 1, i, others[i]));
     if (r.mode === 'classic' && r.level === 12) Object.assign(r.ents[1], { boss: true, hp: 3, name: 'Головний' });
   }
   for (const e of r.ents) if (e.human) e.human.ent = e;
@@ -161,7 +165,7 @@ function finish(r, msg, over) {
 }
 
 function tick(r) {
-  if (r.phase === 'over' || r.phase === 'won') return;
+  if (r.phase === 'over' || r.phase === 'won' || r.paused) return;
   if (r.phase !== 'play') {
     if ((r.wait -= DT) > 0) return;
     if (r.phase === 'ready') r.phase = 'play';
@@ -175,13 +179,13 @@ function tick(r) {
     if (e.hidden) { e.speed = 0; continue; }
     if (e.hold > 0) { e.hold -= DT; e.speed = 0; continue; }
     if (e.stun > 0) { e.stun -= DT; e.speed = 0; continue; }
-    let speed = e.kind ? (r.mode === 'classic' ? (e.boss ? 3.9 : 3.6 + r.level * 0.09 - (r.world === 2 ? 0.45 : 0)) : e.human ? 4.7 : 4.3) : 5.1;
+    let speed = e.kind ? (r.mode === 'classic' ? (e.boss ? 3.9 : 3.6 + r.level * 0.09 - (r.world === 2 ? 0.45 : 0) - (r.mods.includes('g') ? 0.25 : 0) + (r.alarm ? 0.4 : 0)) : e.human ? 4.7 : 4.3) : 5.1;
     if (e.kind && r.ents.some(o => !o.kind && o.power > 0)) speed = 3;
     e.speed = speed;
     move(r, e, speed);
     if (e.kind) { const i = r.peels.indexOf(at(e)); if (i >= 0) { r.peels.splice(i, 1); e.stun = 3; r.fx.push([e.cx, e.cy, 5]); } }
   }
-  if (r.mode === 'classic') adventure(r);
+  if (r.mode === 'classic') { adventure(r); if (r.phase !== 'play') return; }
   const sloths = r.ents.filter(e => !e.kind);
   for (const s of sloths) {
     for (const o of r.ents) {
@@ -193,7 +197,7 @@ function tick(r) {
           r.fx.push([...pos(s), 3]);
           if (r.mode === 'race') { s.pts = Math.max(0, s.pts - 50); s.out = 2; }
           else {
-            r.lives--;
+            r.lives--; r.hurt++;
             if (r.mode === 'hunt') o.pts += 300;
             if (r.lives <= 0) return r.mode === 'hunt' ? finish(r, 'Сторожі перемогли!') : finish(r, 'Тебе спіймали', true);
             for (const e of r.ents) { place(e); e.out = 0; }
@@ -217,6 +221,12 @@ function reveal(r, s) { s.hidden = false; r.cool = 10; r.fx.push([...pos(s), 6])
 // схованка, кусочок карти та перчини на фінальному рівні
 function adventure(r) {
   const s = r.ents[0], here = at(s);
+  r.clock += DT;
+  if (!r.alarm && r.mods.includes('a') && r.got >= r.goal * 0.65) { r.alarm = true; r.fx.push([...pos(s), 7]); }
+  if (r.left && (r.left -= DT) <= 0) {                                   // не встиг: мінус життя і ще трохи часу
+    r.left = EXTRA; r.lives--; r.hurt++; r.fx.push([...pos(s), 3]);
+    if (r.lives <= 0) return finish(r, 'Час вийшов', true);
+  }
   if (s.hidden) { if ((s.hide -= DT) <= 0) reveal(r, s); }
   else r.cool = Math.max(0, r.cool - DT);
   if (!r.have && !r.gotPiece) {
@@ -243,6 +253,7 @@ function snapshot(r) {
     e: r.ents.map(e => [e.id, ...pos(e).map(v => Math.round(v * 100) / 100), e.dir, e.kind, e.color, e.out ? 2 : e.power > 0 ? 1 : e.hidden ? 3 : e.stun > 0 ? 4 : 0, e.name, e.pts, e.speed || 0, e.boss ? e.hp : 0]),
     world: r.world || 0, piece: r.piece, gotPiece: r.gotPiece, bananas: r.bananas, nap: r.ents[0]?.hidden ? Math.round(r.ents[0].hide / 3 * 100) / 100 : 0, cool: Math.ceil(r.cool || 0), peels: r.peels,
     scared: r.ents.some(e => !e.kind && e.power > 0) };
+  if (r.mode === 'classic') Object.assign(s, { mods: r.mods, secs: Math.round(r.clock), left: Math.ceil(r.left), hurt: r.hurt, alarm: r.alarm });
   if (full) { s.items = r.items.join(''); r.sent = r.ver; }
   if (fresh) { s.maze = r.maze.flat().join(''); s.deco = r.deco.join(''); r.sentMaze = r.maze; }        // лабіринт лише раз на рівень
   return s;
@@ -283,7 +294,7 @@ function connection(ws) {
       if (!r) {
         if (rooms.size >= 100) return send(ws, { t: 'error', msg: 'Забагато кімнат, спробуй пізніше' });
         r = { local: !!ws.local, code: code(), mode: ['classic', 'hunt', 'race'].includes(m.mode) ? m.mode : 'classic', humans: [me], level: 1, round: 0, lives: 3, ver: 0, fx: [] };
-        if (r.mode === 'classic') { r.level = Math.min(12, Math.max(1, m.level | 0)); r.have = !!m.have; }
+        if (r.mode === 'classic') { r.level = Math.min(12, Math.max(1, m.level | 0)); r.have = !!m.have; r.lives = Math.min(MAX_LIVES, Math.max(1, m.lives | 0 || 3)); }
         setup(r); rooms.set(r.code, r);
       } else {
         r.humans.push(me);
@@ -300,8 +311,7 @@ function connection(ws) {
       else if (room.cool <= 0) { me.ent.hidden = true; me.ent.hide = 3; room.fx.push([...pos(me.ent), 6]); }
     }
     else if (m.t === 'banana' && room?.mode === 'classic' && room.phase === 'play' && room.bananas > 0 && me.ent) { room.bananas--; room.peels.push(at(me.ent)); }
-    else if (m.t === 'next' && room?.phase === 'won' && room.level < 12) { room.level++; room.have = !!m.have; setup(room); }
-    else if (m.t === 'again' && room?.phase === 'over') { room.lives = 3; me.score = 0; setup(room); }
+    else if (m.t === 'pause' && room?.mode === 'classic') room.paused = !!m.on;
     else if (m.t === 'leave') leave();
   });
   ws.on('close', leave);

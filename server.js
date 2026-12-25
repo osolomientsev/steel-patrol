@@ -12,6 +12,7 @@ const engine = 'window.Engine=(()=>{const module={};\n' + file('sloth.js') + '\n
 const routes = {
   '/': page, '/sloth': page,
   '/engine.js': [engine, 'text/javascript; charset=utf-8'],
+  ...Object.fromEntries(['games', 'meta', 'boot'].map(n => ['/' + n + '.js', [file('public/' + n + '.js'), 'text/javascript; charset=utf-8']])),
   '/sw.js': [file('public/sw.js'), 'text/javascript; charset=utf-8'],
   '/manifest.json': [file('public/manifest.json'), 'application/manifest+json'],
   '/icon.png': [file('public/icon.png'), 'image/png'],
